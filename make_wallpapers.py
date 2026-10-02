@@ -158,7 +158,7 @@ with open(os.path.join(site, "manifest.json"), "w", encoding="utf-8") as f:
 open(os.path.join(site, ".nojekyll"), "w").close()
 with open(os.path.join(site, "README.md"), "w") as f:
     f.write("Automatically generated weekly TMDB trending backdrops. Do not edit.\n"
-            "This product uses the TMDB API but is not endorsed or certified by TMDB.\n")
+            "This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.\n")
 
 PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{title}</title>
@@ -166,14 +166,16 @@ PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 </head><body><h1>{title}</h1>{body}</body></html>"""
 
 TERMS = """<p>TrendingTVBackdrops is a small hobby app that posts a weekly set of trending movie and TV
-backdrop images to the subreddit r/WeeklyTVBackdrops. It is run by Reddit user u/RileyWasTaken.</p>
+backdrop images to the subreddit r/WeeklyTVBackdrops. It is run by the moderators of that subreddit.</p>
 <h2>Use</h2>
 <p>The app is provided as is, with no guarantees of availability or accuracy. It posts images only to the
 subreddit it is installed on and deletes its own posts from the previous week.</p>
 <h2>Content</h2>
-<p>Images and film and TV information come from TMDB. This product uses the TMDB API but is not endorsed or
-certified by TMDB. All artwork belongs to its respective owners.</p>
-<h2>Contact</h2><p>Message u/RileyWasTaken on Reddit.</p>"""
+<p>Images and film and TV information come from TMDB. This product uses TMDB and the TMDB APIs but is not endorsed,
+certified, or otherwise approved by TMDB. All artwork belongs to its respective owners.</p>
+<h2>Removal requests</h2>
+<p>If you own rights to any image and want it removed, contact us using the details below and it will be taken down promptly.</p>
+<h2>Contact</h2><p>Send a message to the moderators of <a href="https://www.reddit.com/message/compose?to=/r/WeeklyTVBackdrops">r/WeeklyTVBackdrops</a> (modmail).</p>"""
 
 PRIVACY = """<p>TrendingTVBackdrops does not collect, store or share any personal data about Reddit users.</p>
 <ul><li>It does not read users' posts, comments or messages.</li>
@@ -181,7 +183,7 @@ PRIVACY = """<p>TrendingTVBackdrops does not collect, store or share any persona
 <li>It stores only technical state (which images it has already posted and the ids of its own posts) so it can
 delete last week's posts.</li>
 <li>It only reads one public file (a list of image links) from this website.</li></ul>
-<p>Questions: message u/RileyWasTaken on Reddit.</p>"""
+<p>Questions: send a message to the moderators of <a href="https://www.reddit.com/message/compose?to=/r/WeeklyTVBackdrops">r/WeeklyTVBackdrops</a> (modmail).</p>"""
 
 for name, title, body in (("terms.html", "Terms and Conditions", TERMS), ("privacy.html", "Privacy Policy", PRIVACY)):
     with open(os.path.join(site, name), "w", encoding="utf-8") as f:
