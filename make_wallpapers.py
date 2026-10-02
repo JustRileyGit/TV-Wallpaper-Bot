@@ -1,6 +1,6 @@
 """Weekly TMDB backdrop builder.
 
-Usage: python make_wallpapers.py [color|normal]
+Usage: python make_wallpapers.py [color|normal|debug]
 
 Takes the original generator (TMDB_color.py or TMDB.py), swaps its
 "5 movies + 5 shows" logic for "top 25 trending this week, movies and shows
@@ -15,8 +15,8 @@ from datetime import datetime, timezone
 
 STYLE = sys.argv[1] if len(sys.argv) > 1 else "color"
 SCRIPTS = {"color": "TMDB_color.py", "normal": "TMDB.py"}
-if STYLE not in SCRIPTS:
-    sys.exit(f"Unknown style {STYLE!r}; use color or normal")
+if STYLE not in SCRIPTS and STYLE != "debug":
+    sys.exit(f"Unknown style {STYLE!r}; use color, normal or debug")
 
 HOST = "https://justrileygit.github.io/TV-Backdrops"
 TOTAL = 25
@@ -27,8 +27,6 @@ os.environ.setdefault("TMDB_LANGUAGE", "en-GB")
 if not os.environ.get("TMDB_BEARER_TOKEN"):
     sys.exit("TMDB_BEARER_TOKEN is not set")
 
-script = os.path.abspath(SCRIPTS[STYLE])
-src = open(script, encoding="utf-8").read()
 
 
 def cut(text, start_marker, end_marker, replacement):
@@ -98,28 +96,50 @@ for _rank, _it in enumerate(trending_items, 1):
         manifest_items.append({"file": _file, "title": _label[:300]})
 '''
 
-# 1. fetch section
-src = cut(src, "# Endpoint for trending shows", "# Create a directory to save the backgrounds", NEW_FETCH)
-# 2. processing loops (to end of file)
-src = cut(src, "# Process each trending movie", None, NEW_LOOP)
-# 3. rank prefix in file names
-old = 'f"{clean_filename(title)}.jpg"'
-assert src.count(old) == 1, "filename pattern changed upstream"
-src = src.replace(old, 'f"{rank_prefix}{clean_filename(title)}.jpg"')
-# 4. no age filter (it is a trending list; we want the top 25 regardless)
-assert src.count("timedelta(days=90)") == 1, "age filter changed upstream"
-src = src.replace("timedelta(days=90)", "timedelta(days=36500)")
-# 5. skip pointless keyword lookups (the list is placeholders)
-import re
-src, n = re.subn(r"(?m)^excluded_keywords = \[.*?\]", "excluded_keywords = []", src, count=1)
-assert n == 1, "keyword list changed upstream"
-src = src.replace("TOTAL", "TOTAL")  # no-op, keeps intent obvious
 
-g = {"__name__": "__main__", "__file__": script, "TOTAL": TOTAL}
-os.chdir(os.path.dirname(script))
-exec(compile(src, script + " (patched)", "exec"), g)
+def build(style, total):
+    """Run the patched original script; returns the list of built images."""
+    script = os.path.abspath(SCRIPTS[style])
+    src = open(script, encoding="utf-8").read()
+    if style == "normal":
+        for needed in ("bckg.png", "overlay.png"):
+            if not os.path.exists(os.path.join(os.path.dirname(script), needed)):
+                sys.exit(f"The normal look needs {needed} in the repo (copy it from the original project)")
+    # 1. fetch section
+    src = cut(src, "# Endpoint for trending shows", "# Create a directory to save the backgrounds", NEW_FETCH)
+    # 2. processing loops (to end of file)
+    src = cut(src, "# Process each trending movie", None, NEW_LOOP)
+    # 3. rank prefix in file names
+    old = 'f"{clean_filename(title)}.jpg"'
+    assert src.count(old) == 1, "filename pattern changed upstream"
+    src = src.replace(old, 'f"{rank_prefix}{clean_filename(title)}.jpg"')
+    # 4. no age filter (it is a trending list; we want the top 25 regardless)
+    assert src.count("timedelta(days=90)") == 1, "age filter changed upstream"
+    src = src.replace("timedelta(days=90)", "timedelta(days=36500)")
+    # 5. skip pointless keyword lookups (the list is placeholders)
+    import re
+    src, n = re.subn(r"(?m)^excluded_keywords = \[.*?\]", "excluded_keywords = []", src, count=1)
+    assert n == 1, "keyword list changed upstream"
 
-items = g["manifest_items"]
+    g = {"__name__": "__main__", "__file__": script, "TOTAL": total}
+    os.chdir(os.path.dirname(script))
+    exec(compile(src, script + " (patched)", "exec"), g)
+    return g["manifest_items"]
+
+
+
+if STYLE == "debug":
+    shutil.rmtree("debug", ignore_errors=True)
+    os.makedirs("debug")
+    for st in ("color", "normal"):
+        built = build(st, 5)
+        for it in built:
+            shutil.copy(os.path.join("tmdb_backgrounds", it["file"]), os.path.join("debug", f"{st}_{it['file']}"))
+        print(f"{st}: {len(built)} images")
+    print("debug/ ready (nothing published)")
+    sys.exit(0)
+
+items = build(STYLE, TOTAL)
 print(f"Built {len(items)} images")
 if len(items) < MIN_OK:
     sys.exit(f"Only {len(items)} images were built (need {MIN_OK}); not publishing")
