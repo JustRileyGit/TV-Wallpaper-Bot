@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 
 STYLE = sys.argv[1] if len(sys.argv) > 1 else "color"
 SCRIPTS = {"color": "TMDB_color.py", "normal": "TMDB.py"}
+LABELS = {"color": "colour", "normal": "classic"}
 if STYLE not in SCRIPTS and STYLE != "debug":
     sys.exit(f"Unknown style {STYLE!r}; use color, normal or debug")
 
@@ -92,7 +93,7 @@ for _rank, _it in enumerate(trending_items, 1):
         continue
     _file = f"{rank_prefix}{clean_filename(title)}.jpg"
     if os.path.exists(os.path.join(background_dir, _file)):
-        _label = f"{plain} ({year[:4]})" if year[:4] else plain
+        _label = plain
         manifest_items.append({"file": _file, "title": _label[:300]})
 '''
 
@@ -134,7 +135,7 @@ if STYLE == "debug":
     for st in ("color", "normal"):
         built = build(st, 5)
         for it in built:
-            shutil.copy(os.path.join("tmdb_backgrounds", it["file"]), os.path.join("debug", f"{st}_{it['file']}"))
+            shutil.copy(os.path.join("tmdb_backgrounds", it["file"]), os.path.join("debug", f"{LABELS[st]}_{it['file']}"))
         print(f"{st}: {len(built)} images")
     print("debug/ ready (nothing published)")
     sys.exit(0)
