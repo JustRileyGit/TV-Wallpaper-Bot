@@ -6,10 +6,10 @@ on:
   workflow_dispatch:
     inputs:
       style:
-        description: "Which look? auto = use the STYLE setting. debug = 5 colour + 5 normal samples, nothing published"
+        description: "Which look? DEBUG = 5 Colour + 5 Classic samples, nothing published"
         type: choice
-        options: [auto, color, normal, debug]
-        default: auto
+        options: [Colour, Classic, DEBUG]
+        default: Colour
 
 jobs:
   build:
@@ -26,14 +26,19 @@ jobs:
           TMDB_BEARER_TOKEN: ${{ secrets.TMDB_BEARER_TOKEN }}
           CHOSEN: ${{ inputs.style }}
           SETTING: ${{ vars.STYLE }}
+          EVENT: ${{ github.event_name }}
         run: |
-          STYLE="$CHOSEN"
-          if [ -z "$STYLE" ] || [ "$STYLE" = "auto" ]; then STYLE="$SETTING"; fi
-          if [ "$STYLE" = "alternate" ]; then
-            if [ $(( 10#$(date -u +%V) % 2 )) -eq 0 ]; then STYLE=color; else STYLE=normal; fi
-          fi
-          if [ "$STYLE" != "normal" ] && [ "$CHOSEN" != "debug" ]; then STYLE=color; fi
-          if [ "$CHOSEN" = "debug" ]; then STYLE=debug; fi
+          # Manual runs use the dropdown. Sunday's automatic run uses the optional STYLE setting.
+          PICK="$CHOSEN"
+          if [ "$EVENT" = "schedule" ]; then PICK="$SETTING"; fi
+          PICK=$(echo "$PICK" | tr '[:upper:]' '[:lower:]')
+          case "$PICK" in
+            classic) STYLE=normal ;;
+            debug)   STYLE=debug ;;
+            *)       STYLE=color ;;
+          esac
+          # Only a manual run may be a debug run
+          if [ "$EVENT" = "schedule" ] && [ "$STYLE" = "debug" ]; then STYLE=color; fi
           echo "Using style: $STYLE"
           echo "STYLE_USED=$STYLE" >> "$GITHUB_ENV"
           python make_wallpapers.py "$STYLE"
