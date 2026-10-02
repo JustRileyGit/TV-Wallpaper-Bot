@@ -159,4 +159,31 @@ open(os.path.join(site, ".nojekyll"), "w").close()
 with open(os.path.join(site, "README.md"), "w") as f:
     f.write("Automatically generated weekly TMDB trending backdrops. Do not edit.\n"
             "This product uses the TMDB API but is not endorsed or certified by TMDB.\n")
+
+PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>{title}</title>
+<style>body{{font-family:system-ui,sans-serif;max-width:42rem;margin:2rem auto;padding:0 1rem;line-height:1.6}}</style>
+</head><body><h1>{title}</h1>{body}</body></html>"""
+
+TERMS = """<p>TrendingTVBackdrops is a small hobby app that posts a weekly set of trending movie and TV
+backdrop images to the subreddit r/WeeklyTVBackdrops. It is run by Reddit user u/RileyWasTaken.</p>
+<h2>Use</h2>
+<p>The app is provided as is, with no guarantees of availability or accuracy. It posts images only to the
+subreddit it is installed on and deletes its own posts from the previous week.</p>
+<h2>Content</h2>
+<p>Images and film and TV information come from TMDB. This product uses the TMDB API but is not endorsed or
+certified by TMDB. All artwork belongs to its respective owners.</p>
+<h2>Contact</h2><p>Message u/RileyWasTaken on Reddit.</p>"""
+
+PRIVACY = """<p>TrendingTVBackdrops does not collect, store or share any personal data about Reddit users.</p>
+<ul><li>It does not read users' posts, comments or messages.</li>
+<li>It does not use cookies, analytics or tracking.</li>
+<li>It stores only technical state (which images it has already posted and the ids of its own posts) so it can
+delete last week's posts.</li>
+<li>It only reads one public file (a list of image links) from this website.</li></ul>
+<p>Questions: message u/RileyWasTaken on Reddit.</p>"""
+
+for name, title, body in (("terms.html", "Terms and Conditions", TERMS), ("privacy.html", "Privacy Policy", PRIVACY)):
+    with open(os.path.join(site, name), "w", encoding="utf-8") as f:
+        f.write(PAGE.format(title=title, body=body))
 print("site/ ready")
