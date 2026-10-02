@@ -6,10 +6,10 @@ on:
   workflow_dispatch:
     inputs:
       style:
-        description: "Which look?"
+        description: "Which look? auto = use the STYLE setting. debug = 5 colour + 5 normal samples, nothing published"
         type: choice
-        options: [color, normal]
-        default: color
+        options: [auto, color, normal, debug]
+        default: auto
 
 jobs:
   build:
@@ -22,10 +22,29 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt
       - name: Build images
-        run: python make_wallpapers.py "${{ inputs.style || 'color' }}"
         env:
           TMDB_BEARER_TOKEN: ${{ secrets.TMDB_BEARER_TOKEN }}
+          CHOSEN: ${{ inputs.style }}
+          SETTING: ${{ vars.STYLE }}
+        run: |
+          STYLE="$CHOSEN"
+          if [ -z "$STYLE" ] || [ "$STYLE" = "auto" ]; then STYLE="$SETTING"; fi
+          if [ "$STYLE" = "alternate" ]; then
+            if [ $(( 10#$(date -u +%V) % 2 )) -eq 0 ]; then STYLE=color; else STYLE=normal; fi
+          fi
+          if [ "$STYLE" != "normal" ] && [ "$CHOSEN" != "debug" ]; then STYLE=color; fi
+          if [ "$CHOSEN" = "debug" ]; then STYLE=debug; fi
+          echo "Using style: $STYLE"
+          echo "STYLE_USED=$STYLE" >> "$GITHUB_ENV"
+          python make_wallpapers.py "$STYLE"
+      - name: Upload samples (debug only)
+        if: env.STYLE_USED == 'debug'
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-samples
+          path: debug/
       - name: Publish to tv-backdrops
+        if: env.STYLE_USED != 'debug'
         env:
           PAGES_PUSH_TOKEN: ${{ secrets.PAGES_PUSH_TOKEN }}
         run: |
