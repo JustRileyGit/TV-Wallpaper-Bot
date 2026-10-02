@@ -1,0 +1,38 @@
+name: Weekly backdrops
+
+on:
+  schedule:
+    - cron: "0 4 * * 0"   # Sundays 04:00 UTC, before the Reddit app posts at 08:00 UTC
+  workflow_dispatch:
+    inputs:
+      style:
+        description: "Which look?"
+        type: choice
+        options: [color, normal]
+        default: color
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Build images
+        run: python make_wallpapers.py "${{ inputs.style || 'color' }}"
+        env:
+          TMDB_BEARER_TOKEN: ${{ secrets.TMDB_BEARER_TOKEN }}
+      - name: Publish to tv-backdrops
+        env:
+          PAGES_PUSH_TOKEN: ${{ secrets.PAGES_PUSH_TOKEN }}
+        run: |
+          cd site
+          git init -b main
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -m "Backdrops $(date -u +%F)"
+          git push --force "https://x-access-token:${PAGES_PUSH_TOKEN}@github.com/JustRileyGit/TV-Backdrops.git" main
