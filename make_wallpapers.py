@@ -1,0 +1,142 @@
+"""Weekly TMDB backdrop builder.
+
+Usage: python make_wallpapers.py [color|normal]
+
+Takes the original generator (TMDB_color.py or TMDB.py), swaps its
+"5 movies + 5 shows" logic for "top 25 trending this week, movies and shows
+mixed", runs it, and writes a ready-to-publish folder called `site/`
+(the images plus manifest.json).
+"""
+import json
+import os
+import shutil
+import sys
+from datetime import datetime, timezone
+
+STYLE = sys.argv[1] if len(sys.argv) > 1 else "color"
+SCRIPTS = {"color": "TMDB_color.py", "normal": "TMDB.py"}
+if STYLE not in SCRIPTS:
+    sys.exit(f"Unknown style {STYLE!r}; use color or normal")
+
+HOST = "https://justrileygit.github.io/TV-Backdrops"
+TOTAL = 25
+MIN_OK = 20  # refuse to publish a thin week
+
+os.environ.setdefault("TMDB_BASE_URL", "https://api.themoviedb.org/3")
+os.environ.setdefault("TMDB_LANGUAGE", "en-GB")
+if not os.environ.get("TMDB_BEARER_TOKEN"):
+    sys.exit("TMDB_BEARER_TOKEN is not set")
+
+script = os.path.abspath(SCRIPTS[STYLE])
+src = open(script, encoding="utf-8").read()
+
+
+def cut(text, start_marker, end_marker, replacement):
+    """Replace text from start_marker up to (not including) end_marker."""
+    assert text.count(start_marker) == 1, f"marker not found once: {start_marker!r}"
+    a = text.index(start_marker)
+    b = len(text) if end_marker is None else text.index(end_marker, a)
+    return text[:a] + replacement + text[b:]
+
+
+NEW_FETCH = '''# --- patched: top trending this week, movies and shows mixed ---
+trending_items = []
+for _page in (1, 2, 3):
+    _r = requests.get(f"{TMDB_BASE_URL}/trending/all/week?language={LANGUAGE}&page={_page}", headers=headers)
+    _r.raise_for_status()
+    for _it in _r.json().get("results", []):
+        if _it.get("media_type") not in ("movie", "tv") or _it.get("adult") or not _it.get("backdrop_path"):
+            continue
+        if _it["media_type"] == "movie" and should_exclude_movie(_it):
+            continue
+        if _it["media_type"] == "tv" and should_exclude_tvshow(_it):
+            continue
+        trending_items.append(_it)
+    if len(trending_items) >= TOTAL:
+        break
+trending_items = trending_items[:TOTAL]
+print(f"Selected {len(trending_items)} trending items")
+
+'''
+
+NEW_LOOP = '''# --- patched: one mixed loop in trending order ---
+rank_prefix = ""
+manifest_items = []
+custom_text = "Now Trending on"
+for _rank, _it in enumerate(trending_items, 1):
+    rank_prefix = f"{_rank:02d}_"
+    try:
+        if _it["media_type"] == "movie":
+            movie = _it
+            title = movie["title"]
+            overview = movie.get("overview", "")
+            year = movie.get("release_date") or ""
+            rating = round(movie.get("vote_average", 0), 1)
+            genre = ", ".join(movie_genres.get(g, "") for g in movie.get("genre_ids", []) if g in movie_genres)
+            _mins = get_movie_details(movie["id"]).get("runtime", 0)
+            duration = f"{_mins // 60}h{_mins % 60}min" if _mins else "N/A"
+            image_url = f"https://image.tmdb.org/t/p/original{movie['backdrop_path']}"
+            process_image(image_url, title, is_movie=True, genre=genre, year=year, rating=rating, duration=duration)
+            plain = title
+        else:
+            tvshow = _it
+            plain = tvshow["name"]
+            title = truncate_overview(plain, 38)
+            overview = tvshow.get("overview", "")
+            year = tvshow.get("first_air_date") or ""
+            rating = round(tvshow.get("vote_average", 0), 1)
+            genre = ", ".join(tv_genres.get(g, "") for g in tvshow.get("genre_ids", []) if g in tv_genres)
+            seasons = get_tv_show_details(tvshow["id"]).get("number_of_seasons", 0)
+            image_url = f"https://image.tmdb.org/t/p/original{tvshow['backdrop_path']}"
+            process_image(image_url, title, is_movie=False, genre=genre, year=year, rating=rating, seasons=seasons)
+    except Exception as exc:
+        print(f"Skipped #{_rank}: {exc}")
+        continue
+    _file = f"{rank_prefix}{clean_filename(title)}.jpg"
+    if os.path.exists(os.path.join(background_dir, _file)):
+        _label = f"{plain} ({year[:4]})" if year[:4] else plain
+        manifest_items.append({"file": _file, "title": _label[:300]})
+'''
+
+# 1. fetch section
+src = cut(src, "# Endpoint for trending shows", "# Create a directory to save the backgrounds", NEW_FETCH)
+# 2. processing loops (to end of file)
+src = cut(src, "# Process each trending movie", None, NEW_LOOP)
+# 3. rank prefix in file names
+old = 'f"{clean_filename(title)}.jpg"'
+assert src.count(old) == 1, "filename pattern changed upstream"
+src = src.replace(old, 'f"{rank_prefix}{clean_filename(title)}.jpg"')
+# 4. no age filter (it is a trending list; we want the top 25 regardless)
+assert src.count("timedelta(days=90)") == 1, "age filter changed upstream"
+src = src.replace("timedelta(days=90)", "timedelta(days=36500)")
+# 5. skip pointless keyword lookups (the list is placeholders)
+import re
+src, n = re.subn(r"(?m)^excluded_keywords = \[.*?\]", "excluded_keywords = []", src, count=1)
+assert n == 1, "keyword list changed upstream"
+src = src.replace("TOTAL", "TOTAL")  # no-op, keeps intent obvious
+
+g = {"__name__": "__main__", "__file__": script, "TOTAL": TOTAL}
+os.chdir(os.path.dirname(script))
+exec(compile(src, script + " (patched)", "exec"), g)
+
+items = g["manifest_items"]
+print(f"Built {len(items)} images")
+if len(items) < MIN_OK:
+    sys.exit(f"Only {len(items)} images were built (need {MIN_OK}); not publishing")
+
+site = "site"
+shutil.rmtree(site, ignore_errors=True)
+os.makedirs(site)
+for it in items:
+    shutil.copy(os.path.join("tmdb_backgrounds", it["file"]), site)
+manifest = {
+    "generated": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+    "items": [{"title": it["title"], "image": f"{HOST}/{it['file']}"} for it in items],
+}
+with open(os.path.join(site, "manifest.json"), "w", encoding="utf-8") as f:
+    json.dump(manifest, f, indent=2, ensure_ascii=False)
+open(os.path.join(site, ".nojekyll"), "w").close()
+with open(os.path.join(site, "README.md"), "w") as f:
+    f.write("Automatically generated weekly TMDB trending backdrops. Do not edit.\n"
+            "This product uses the TMDB API but is not endorsed or certified by TMDB.\n")
+print("site/ ready")
