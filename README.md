@@ -35,3 +35,41 @@ backgrounds. Everything runs on GitHub and Reddit. Nothing runs on a personal co
 ## Credits
 
 This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.
+
+<!-- GALLERY:START -->
+## This week's backdrops
+
+Week of 2026-10-06. Small previews; the full-size images are posted on Reddit.
+
+<p align="center"><img src="gallery/reel.jpg" width="100%" alt="This week's backdrops"></p>
+
+<details><summary>Titles as text</summary>
+
+1. Spider-Man: Brand New Day
+2. Fall 2: Deadpoint
+3. Insidious: Out of the Further
+4. Digger
+5. Lanterns
+6. Onslaught
+7. Resident Evil
+8. The Uprising
+9. Verity
+10. East of Eden
+11. Runner
+12. The Fix
+13. Obsession
+14. Avengers: Doomsday
+15. One Piece
+16. The Apothecary Diaries
+17. MobLand
+18. Coven Academy
+19. UNABOMBER
+20. Against the Current
+21. Doing Life
+22. Street Fighter
+23. Coyote vs. Acme
+24. Soulm8te
+25. Kill Jackie
+
+</details>
+<!-- GALLERY:END -->
