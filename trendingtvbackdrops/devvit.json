@@ -1,0 +1,35 @@
+{
+  "$schema": "https://developers.reddit.com/schema/config-file.v1.json",
+  "name": "trendingtvbackdrops",
+  "server": {},
+  "permissions": {
+    "reddit": true,
+    "redis": true,
+    "media": true
+  },
+  "menu": {
+    "items": [
+      {
+        "label": "Post this week's backdrops now",
+        "description": "Fetch the latest backdrops and post them now",
+        "location": "subreddit",
+        "endpoint": "/internal/menu/run-now",
+        "forUserType": "moderator"
+      }
+    ]
+  },
+  "scheduler": {
+    "tasks": {
+      "weekly-start": {
+        "endpoint": "/internal/scheduler/weekly-start",
+        "cron": "0 8 * * 0"
+      },
+      "post-next": {
+        "endpoint": "/internal/scheduler/post-next"
+      }
+    }
+  },
+  "scripts": {
+    "dev": "npm run watch"
+  }
+}

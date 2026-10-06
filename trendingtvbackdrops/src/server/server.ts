@@ -1,0 +1,145 @@
+import type {IncomingMessage, ServerResponse} from 'node:http'
+import {context, media, reddit, redis, scheduler} from '@devvit/web/server'
+import {BUNDLE} from './bundle.ts'
+
+const MAX_ITEMS = 25
+const GAP_MS = 2 * 60 * 1000
+const MAX_RETRIES = 3
+
+type State = {
+  generated: string
+  titles: string[]
+  next: number
+  startedAt: number
+  retries: number
+}
+
+type Body = Record<string, unknown>
+
+async function loadState(): Promise<State | undefined> {
+  const s = await redis.get('state')
+  return s ? (JSON.parse(s) as State) : undefined
+}
+const saveState = (s: State) => redis.set('state', JSON.stringify(s))
+
+function scheduleNext(ms: number): Promise<string> {
+  return scheduler.runJob({name: 'post-next', runAt: new Date(Date.now() + ms), data: {}})
+}
+
+async function start(force: boolean): Promise<string> {
+  const existing = await loadState()
+  if (existing) {
+    await scheduleNext(1000)
+    return `Already in progress (${existing.next}/${existing.titles.length}); resuming.`
+  }
+  const items = BUNDLE.items.slice(0, MAX_ITEMS)
+  if (items.length < 1) throw new Error('no images are bundled in this app version')
+  if (!force && (await redis.get('lastDone')) === BUNDLE.generated)
+    return `Week ${BUNDLE.generated} already posted; nothing to do.`
+  await saveState({
+    generated: BUNDLE.generated,
+    titles: items.map(i => i.title),
+    next: 0,
+    startedAt: Date.now(),
+    retries: 0,
+  })
+  await scheduleNext(1000)
+  return `Started week ${BUNDLE.generated}: ${items.length} images.`
+}
+
+async function finish(s: State): Promise<void> {
+  // Reddit creates image posts in the background, so we never get their IDs.
+  // Instead, delete this app's own posts that are older than this run.
+  try {
+    if (typeof s.startedAt !== 'number') throw new Error('run has no start time; skipping cleanup')
+    const me = await reddit.getAppUser()
+    if (!me) throw new Error('could not find the app account')
+    const recent = await reddit
+      .getNewPosts({subredditName: context.subredditName, limit: 300, pageSize: 100})
+      .all()
+    for (const post of recent) {
+      if (post.authorName !== me.username) continue
+      if (post.createdAt.getTime() >= s.startedAt) continue
+      try {
+        await post.delete()
+      } catch (err) {
+        console.error(`could not delete ${post.id}: ${err}`)
+      }
+    }
+  } catch (err) {
+    console.error(`cleanup of old posts failed: ${err}`)
+  }
+  await redis.set('lastDone', s.generated)
+  await redis.del('state')
+}
+
+async function postNext(): Promise<void> {
+  const s = await loadState()
+  if (!s) return
+  if (s.next >= s.titles.length) return finish(s)
+  const title = s.titles[s.next]!
+  const image = BUNDLE.items[s.next]
+  try {
+    if (!image || image.title !== title || BUNDLE.generated !== s.generated)
+      throw new Error('bundled images changed mid-run or image missing')
+    const up = await media.upload({url: image.dataUrl, type: 'image'})
+    await reddit.submitPost({
+      subredditName: context.subredditName,
+      title,
+      kind: 'image',
+      imageUrls: [up.mediaUrl],
+    })
+    s.next++
+    s.retries = 0
+  } catch (err) {
+    if (String(err).includes('is being created asynchronously')) {
+      // Not a failure: Reddit is still creating the post in the background.
+      s.next++
+      s.retries = 0
+    } else {
+      console.error(`post ${s.next} failed: ${err}`)
+      s.retries++
+      if (s.retries >= MAX_RETRIES) {
+        s.next++
+        s.retries = 0
+      }
+    }
+  }
+  await saveState(s)
+  if (s.next >= s.titles.length) return finish(s)
+  await scheduleNext(GAP_MS)
+}
+
+async function readJson(req: IncomingMessage): Promise<Body> {
+  const chunks: Buffer[] = []
+  for await (const c of req) chunks.push(c as Buffer)
+  const t = Buffer.concat(chunks).toString()
+  return t ? (JSON.parse(t) as Body) : {}
+}
+
+function writeJson(res: ServerResponse, code: number, body: unknown): void {
+  const s = JSON.stringify(body)
+  res.writeHead(code, {'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(s)})
+  res.end(s)
+}
+
+export async function onReq(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  try {
+    await readJson(req)
+    switch (req.url) {
+      case '/internal/scheduler/weekly-start':
+        console.log(await start(false))
+        return writeJson(res, 200, {})
+      case '/internal/scheduler/post-next':
+        await postNext()
+        return writeJson(res, 200, {})
+      case '/internal/menu/run-now':
+        return writeJson(res, 200, {showToast: await start(true)})
+      default:
+        return writeJson(res, 404, {error: 'not found'})
+    }
+  } catch (err) {
+    console.error(`request failed: ${err}`)
+    writeJson(res, 500, {error: String(err)})
+  }
+}
