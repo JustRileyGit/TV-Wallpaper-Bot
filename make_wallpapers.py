@@ -26,146 +26,6 @@ MIN_OK = 20  # refuse to publish a thin week
 # TMDB TV genre ids to skip: Soap, Reality, Talk, News
 SKIP_TV_GENRES = {10766, 10764, 10767, 10763}
 
-# --- "Now streaming on ..." line (UK availability, data from TMDB / JustWatch) ---
-import re
-import requests
-from datetime import timedelta
-
-REGION = os.environ.get("STREAM_REGION", "GB")
-STATUS = {"credit": False, "rating_logo": False, "logo": None}
-
-
-def _api(path):
-    base = os.environ["TMDB_BASE_URL"]
-    hdrs = {"Authorization": f"Bearer {os.environ['TMDB_BEARER_TOKEN']}", "accept": "application/json"}
-    r = requests.get(f"{base}{path}", headers=hdrs, timeout=30)
-    r.raise_for_status()
-    return r.json()
-
-
-def _norm(name):
-    return re.sub(r"[^a-z0-9]", "", name.lower().replace("+", "plus"))
-
-
-def _pick_provider(providers, networks):
-    """Prefer the service the show was made for (its network), else the top-ranked one."""
-    ranked = sorted(providers, key=lambda p: p.get("display_priority", 999))
-    for n in networks:
-        nn = _norm(n)
-        if len(nn) < 3:
-            continue
-        for p in ranked:
-            pn = _norm(p["provider_name"])
-            if nn in pn or pn in nn:
-                return p
-    return ranked[0]
-
-
-def _with_logo(prefix, prov):
-    """Text before the service logo; falls back to the plain name if the logo can't be fetched."""
-    from io import BytesIO
-    from PIL import Image
-    path = prov.get("logo_path")
-    if path:
-        try:
-            r = requests.get(f"https://image.tmdb.org/t/p/w154{path}", timeout=30)
-            r.raise_for_status()
-            STATUS["logo"] = Image.open(BytesIO(r.content)).convert("RGBA")
-            return prefix
-        except Exception as exc:
-            print(f"No logo for {prov.get('provider_name')}: {exc}")
-    return f"{prefix} {prov['provider_name']}"
-
-
-def _fmt_day(d):
-    return f"{d.day} {d.strftime('%b')}"
-
-
-def _availability(item):
-    """Returns the text for the status line and records whether to show the JustWatch credit."""
-    STATUS["credit"] = False
-    STATUS["rating_logo"] = False
-    STATUS["logo"] = None
-    kind, tid = item["media_type"], item["id"]
-    try:
-        prov = _api(f"/{kind}/{tid}/watch/providers").get("results", {}).get(REGION, {})
-        flat = [p for p in prov.get("flatrate", []) if "with ads" not in p["provider_name"].lower()]
-        if flat:
-            networks = []
-            if kind == "tv":
-                networks = [n.get("name", "") for n in _api(f"/tv/{tid}").get("networks", [])]
-            STATUS.update(credit=True, rating_logo=True)
-            return _with_logo("Now streaming on", _pick_provider(flat, networks))
-        free = prov.get("free", []) + prov.get("ads", [])
-        if free:
-            STATUS.update(credit=True, rating_logo=True)
-            return _with_logo("Free on", _pick_provider(free, []))
-        has_rent, has_buy = bool(prov.get("rent")), bool(prov.get("buy"))
-        if kind == "movie" and not (has_rent or has_buy):
-            dates = []
-            for entry in _api(f"/movie/{tid}/release_dates").get("results", []):
-                if entry.get("iso_3166_1") == REGION:
-                    for rd in entry.get("release_dates", []):
-                        if rd.get("type") in (2, 3) and rd.get("release_date"):
-                            dates.append(datetime.fromisoformat(rd["release_date"].replace("Z", "+00:00")).date())
-            if dates:
-                first = min(dates)
-                today = datetime.now(timezone.utc).date()
-                if first > today or (today - first).days <= 100:
-                    STATUS["rating_logo"] = True
-                    return "In cinemas"
-        if has_rent or has_buy:
-            STATUS.update(credit=True, rating_logo=True)
-            return "Available to rent or buy" if (has_rent and has_buy) else ("Available to buy" if has_buy else "Available to rent")
-    except Exception as exc:
-        print(f"No availability info for {kind} {tid}: {exc}")
-    return ""
-
-
-def availability(item):
-    text = _availability(item)
-    print(f"[status] {item['media_type']} {item['id']}: {text}")
-    return text
-
-
-def STATUS_DRAW(bckg, draw, pos, font, tmdblogo, logo_xy, text):
-    """The status line is just text now (blank when there is no data). The credit is added for JustWatch data."""
-    from PIL import ImageFont, Image, ImageDraw, ImageChops
-    if STATUS["logo"] is not None and text:
-        bb = draw.textbbox((0, 0), "Ag", font=font)
-        h = int((bb[3] - bb[1]) * 1.6)
-        logo = STATUS["logo"].resize((h, h))
-        mask = Image.new("L", (h, h), 0)
-        ImageDraw.Draw(mask).rounded_rectangle((0, 0, h - 1, h - 1), radius=h // 5, fill=255)
-        alpha = ImageChops.multiply(logo.getchannel("A"), mask)
-        x = int(pos[0] + draw.textlength(text + " ", font=font))
-        y = int(pos[1] + bb[1] + ((bb[3] - bb[1]) - h) // 2)
-        bckg.paste(logo.convert("RGB"), (x, y), alpha)
-
-
-
-def INFO_DRAW(draw, bckg, pos, font, shadow_offset, shadow_color, color, info_text, rating_text, tmdblogo):
-    """Info line. Normal: 'Genre - Year - Length - TMDB: 7.4'. With availability data: the TMDB logo replaces 'TMDB:'."""
-    if not STATUS["rating_logo"]:
-        draw.text((pos[0] + shadow_offset, pos[1] + shadow_offset), info_text, font=font, fill=shadow_color)
-        draw.text(pos, info_text, font=font, fill=color)
-        return
-    num = rating_text.replace("TMDB: ", "")
-    prefix = info_text[: len(info_text) - len(rating_text)]
-    x = pos[0] + draw.textlength(prefix, font=font)
-    bbox = draw.textbbox((0, 0), "Ag", font=font)
-    h = int((bbox[3] - bbox[1]) * 0.8)
-    logo = tmdblogo.convert("RGBA")
-    logo = logo.resize((max(1, int(logo.width * h / logo.height)), h))
-    ly = pos[1] + bbox[1] + ((bbox[3] - bbox[1]) - h) // 2
-    draw.text((pos[0] + shadow_offset, pos[1] + shadow_offset), prefix, font=font, fill=shadow_color)
-    draw.text(pos, prefix, font=font, fill=color)
-    bckg.paste(logo, (int(x), int(ly)), logo)
-    nx = x + logo.width + 14
-    draw.text((nx + shadow_offset, pos[1] + shadow_offset), num, font=font, fill=shadow_color)
-    draw.text((nx, pos[1]), num, font=font, fill=color)
-
-
 os.environ.setdefault("TMDB_BASE_URL", "https://api.themoviedb.org/3")
 os.environ.setdefault("TMDB_LANGUAGE", "en-GB")
 if not os.environ.get("TMDB_BEARER_TOKEN"):
@@ -214,7 +74,6 @@ manifest_items = []
 custom_text = "Now Trending on"
 for _rank, _it in enumerate(trending_items, 1):
     rank_prefix = f"{_rank:02d}_"
-    custom_text = availability(_it)
     try:
         if _it["media_type"] == "movie":
             movie = _it
@@ -261,21 +120,6 @@ def build(style, total):
     src = cut(src, "# Endpoint for trending shows", "# Create a directory to save the backgrounds", NEW_FETCH)
     # 2. processing loops (to end of file)
     src = cut(src, "# Process each trending movie", None, NEW_LOOP)
-    # 2b. status line: replace the fixed "Now Trending on" logo with the availability logic
-    if style == "color":
-        a = "        bckg.paste(tmdblogo, (680, custom_position[1] + 20), tmdblogo)\n"
-        assert src.count(a) == 1, "colour logo line changed upstream"
-        src = src.replace(a, "        STATUS_DRAW(bckg, draw, custom_position, font_custom, tmdblogo, (680, custom_position[1] + 20), custom_text)\n")
-    else:
-        a = "        bckg.paste(tmdblogo, (680, 890), tmdblogo)\n"
-        b = "        draw.text(custom_position, custom_text, font=font_custom, fill=metadata_color)\n"
-        assert src.count(a) == 1 and src.count(b) == 1, "classic logo lines changed upstream"
-        src = src.replace(a, "        pass\n")
-        src = src.replace(b, b + "        STATUS_DRAW(bckg, draw, custom_position, font_custom, tmdblogo, (680, 890), custom_text)\n")
-    import re as _re
-    pat = _re.compile(r"( +)draw\.text\(\(info_position\[0\] \+ shadow_offset, info_position\[1\] \+ shadow_offset\),\s*info_text, font=font_overview, fill=shadow_color\)\n +draw\.text\(info_position, info_text, font=font_overview, fill=overview_color\)\n")
-    assert len(pat.findall(src)) == 1, "info line changed upstream"
-    src = pat.sub(lambda m: m.group(1) + "INFO_DRAW(draw, bckg, info_position, font_overview, shadow_offset, shadow_color, overview_color, info_text, rating_text, tmdblogo)\n", src)
     # 3. rank prefix in file names
     old = 'f"{clean_filename(title)}.jpg"'
     assert src.count(old) == 1, "filename pattern changed upstream"
@@ -288,8 +132,7 @@ def build(style, total):
     src, n = re.subn(r"(?m)^excluded_keywords = \[.*?\]", "excluded_keywords = []", src, count=1)
     assert n == 1, "keyword list changed upstream"
 
-    g = {"__name__": "__main__", "__file__": script, "TOTAL": total, "SKIP_TV_GENRES": SKIP_TV_GENRES,
-         "availability": availability, "STATUS_DRAW": STATUS_DRAW, "INFO_DRAW": INFO_DRAW}
+    g = {"__name__": "__main__", "__file__": script, "TOTAL": total, "SKIP_TV_GENRES": SKIP_TV_GENRES}
     os.chdir(os.path.dirname(script))
     exec(compile(src, script + " (patched)", "exec"), g)
     return g["manifest_items"]
