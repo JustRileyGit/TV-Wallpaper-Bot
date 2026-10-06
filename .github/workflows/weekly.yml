@@ -14,6 +14,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -48,18 +50,28 @@ jobs:
         with:
           name: debug-samples
           path: debug/
-      - name: Publish to tv-backdrops
+      - name: Save full-size images for download
         if: env.STYLE_USED != 'debug'
-        env:
-          PAGES_PUSH_TOKEN: ${{ secrets.PAGES_PUSH_TOKEN }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-size-backdrops
+          path: site/*.jpg
+          retention-days: 14
+      - name: Update the preview gallery in README.md
+        if: env.STYLE_USED != 'debug'
         run: |
-          cd site
-          git init -b main
+          set -euo pipefail
+          python make_gallery.py
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add -A
-          git commit -m "Backdrops $(date -u +%F)"
-          git push --force "https://x-access-token:${PAGES_PUSH_TOKEN}@github.com/JustRileyGit/TV-Backdrops.git" main
+          git add README.md gallery
+          if git diff --cached --quiet; then
+            echo "Gallery unchanged"
+          else
+            git commit -m "Update gallery $(date -u +%F)"
+            git pull --rebase
+            git push
+          fi
       - uses: actions/setup-node@v4
         if: env.STYLE_USED != 'debug'
         with:
