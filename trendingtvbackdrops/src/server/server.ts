@@ -5,12 +5,14 @@ import {BUNDLE} from './bundle.ts'
 const MAX_ITEMS = 25
 const GAP_MS = 2 * 60 * 1000
 const MAX_RETRIES = 3
+const STALE_MS = 10 * 60 * 1000
 
 type State = {
   generated: string
   titles: string[]
   next: number
   startedAt: number
+  updatedAt?: number
   retries: number
 }
 
@@ -20,7 +22,7 @@ async function loadState(): Promise<State | undefined> {
   const s = await redis.get('state')
   return s ? (JSON.parse(s) as State) : undefined
 }
-const saveState = (s: State) => redis.set('state', JSON.stringify(s))
+const saveState = (s: State) => redis.set('state', JSON.stringify({...s, updatedAt: Date.now()}))
 
 function scheduleNext(ms: number): Promise<string> {
   return scheduler.runJob({name: 'post-next', runAt: new Date(Date.now() + ms), data: {}})
@@ -29,8 +31,13 @@ function scheduleNext(ms: number): Promise<string> {
 async function start(force: boolean): Promise<string> {
   const existing = await loadState()
   if (existing) {
+    // A posting chain is already running; starting a second one would double-post.
+    // Only resume if it has gone quiet (crashed) for over 10 minutes.
+    const quiet = Date.now() - (existing.updatedAt ?? 0) > STALE_MS
+    if (!quiet)
+      return `Already in progress (${existing.next}/${existing.titles.length}); nothing to do.`
     await scheduleNext(1000)
-    return `Already in progress (${existing.next}/${existing.titles.length}); resuming.`
+    return `Run looked stuck at ${existing.next}/${existing.titles.length}; resuming.`
   }
   const items = BUNDLE.items.slice(0, MAX_ITEMS)
   if (items.length < 1) throw new Error('no images are bundled in this app version')
