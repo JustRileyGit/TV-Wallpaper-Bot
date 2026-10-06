@@ -2,7 +2,7 @@
 
 Run from the repo root after make_wallpapers.py has built site/.
 """
-import html, json, os, shutil
+import json, os, shutil
 from PIL import Image, ImageDraw, ImageFont
 
 COLS = 5
@@ -69,12 +69,10 @@ shutil.rmtree("gallery", ignore_errors=True)
 os.makedirs("gallery")
 img.save(os.path.join("gallery", "reel.jpg"), quality=88, optimize=True)
 
-names = "\n".join(f"{i}. {html.escape(it['title'])}" for i, it in enumerate(items, 1))
 block = (
     f"{START}\n## This week's backdrops\n\n"
     f"Week of {manifest['generated']}. Small previews; the full-size images are posted on Reddit.\n\n"
-    f'<p align="center"><img src="gallery/reel.jpg" width="100%" alt="This week\'s backdrops"></p>\n\n'
-    f"<details><summary>Titles as text</summary>\n\n{names}\n\n</details>\n{END}"
+    f'<p align="center"><img src="gallery/reel.jpg" width="100%" alt="This week\'s backdrops"></p>\n{END}'
 )
 
 readme = open("README.md", encoding="utf-8").read() if os.path.exists("README.md") else "# TV Wallpaper Bot\n"
