@@ -23,6 +23,9 @@ HOST = "https://justrileygit.github.io/TV-Backdrops"
 TOTAL = 25
 MIN_OK = 20  # refuse to publish a thin week
 
+# TMDB TV genre ids to skip: Soap, Reality, Talk, News
+SKIP_TV_GENRES = {10766, 10764, 10767, 10763}
+
 os.environ.setdefault("TMDB_BASE_URL", "https://api.themoviedb.org/3")
 os.environ.setdefault("TMDB_LANGUAGE", "en-GB")
 if not os.environ.get("TMDB_BEARER_TOKEN"):
@@ -45,6 +48,8 @@ for _page in (1, 2, 3):
     _r.raise_for_status()
     for _it in _r.json().get("results", []):
         if _it.get("media_type") not in ("movie", "tv") or _it.get("adult") or not _it.get("backdrop_path"):
+            continue
+        if _it["media_type"] == "tv" and SKIP_TV_GENRES & set(_it.get("genre_ids", [])):
             continue
         if _it["media_type"] == "movie" and should_exclude_movie(_it):
             continue
@@ -122,7 +127,7 @@ def build(style, total):
     src, n = re.subn(r"(?m)^excluded_keywords = \[.*?\]", "excluded_keywords = []", src, count=1)
     assert n == 1, "keyword list changed upstream"
 
-    g = {"__name__": "__main__", "__file__": script, "TOTAL": total}
+    g = {"__name__": "__main__", "__file__": script, "TOTAL": total, "SKIP_TV_GENRES": SKIP_TV_GENRES}
     os.chdir(os.path.dirname(script))
     exec(compile(src, script + " (patched)", "exec"), g)
     return g["manifest_items"]
