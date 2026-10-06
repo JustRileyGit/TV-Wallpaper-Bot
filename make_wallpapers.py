@@ -43,12 +43,17 @@ def cut(text, start_marker, end_marker, replacement):
 
 NEW_FETCH = '''# --- patched: top trending this week, movies and shows mixed ---
 trending_items = []
+_seen = set()
 for _page in (1, 2, 3):
     _r = requests.get(f"{TMDB_BASE_URL}/trending/all/week?language={LANGUAGE}&page={_page}", headers=headers)
     _r.raise_for_status()
     for _it in _r.json().get("results", []):
         if _it.get("media_type") not in ("movie", "tv") or _it.get("adult") or not _it.get("backdrop_path"):
             continue
+        _key = (_it["media_type"], _it.get("id"))
+        if _key in _seen:  # the trending list can shift between pages, repeating a title
+            continue
+        _seen.add(_key)
         if _it["media_type"] == "tv" and SKIP_TV_GENRES & set(_it.get("genre_ids", [])):
             continue
         if _it["media_type"] == "movie" and should_exclude_movie(_it):
