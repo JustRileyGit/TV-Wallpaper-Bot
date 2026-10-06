@@ -1,63 +1,35 @@
-<p align="center">
-  <img src="assets/icon.png" width="120" alt="Trending TV Backdrops icon">
-</p>
+# Trending TV Backdrops
 
-<h1 align="center">Trending TV Backdrops</h1>
-
-<p align="center">
-  A small Reddit app that posts a fresh set of trending movie and TV wallpapers every week.
-</p>
-
----
+A small Reddit app that posts a fresh set of trending movie and TV wallpapers every week to r/WeeklyTVBackdrops.
 
 ## What it does
 
-Every Sunday the app posts 25 backdrop images to **r/WeeklyTVBackdrops**, one every two minutes,
-then deletes the previous week's posts. Launcher apps that can read a subreddit, such as Projectivy
-on Android TV, pick the images up as wallpapers.
+- Every Sunday the app posts 25 backdrop images, one every two minutes.
+- It then deletes the previous week's posts, so the subreddit always shows the current week.
+- Launcher apps that can read a subreddit, such as Projectivy on Android TV, use the images as wallpapers.
 
 ## How it works
 
-| When (UTC) | What happens |
-| --- | --- |
-| Sunday 04:00 | GitHub makes the week's images, publishes them, writes them into the app, uploads the new app version to Reddit and installs it on the subreddit |
-| Sunday 08:00 | The app posts the 25 images, then removes last week's posts |
-
-The images live **inside the app** (`src/server/bundle.ts`), so the app never has to fetch anything
-from outside Reddit.
+- Sunday 04:00 UTC: GitHub makes the week's images, writes them into the app and uploads the new version to Reddit.
+- Sunday 08:00 UTC: the app posts the 25 images, then removes last week's posts.
+- The images are stored inside the app, so it does not fetch anything from outside Reddit.
 
 ## Project layout
 
-| Path | Purpose |
-| --- | --- |
-| `src/server/server.ts` | Posting, scheduling and clean-up logic |
-| `src/server/index.ts` | Server entry point |
-| `src/server/bundle.ts` | The week's images (generated, not committed) |
-| `make_bundle.py` | Turns the generated images into `bundle.ts` |
-| `devvit.json` | App settings: permissions, menu item, schedule, icon |
-| `assets/icon.png` | App profile picture |
+- src/server/server.ts: posting, scheduling and clean-up logic
+- src/server/index.ts: server entry point
+- src/server/bundle.ts: the week's images (generated, not committed)
+- make_bundle.py: turns the generated images into bundle.ts
+- devvit.json: app settings (permissions, menu item, schedule, icon)
+- assets/icon.png: the app's profile picture
 
-## Useful commands
+## Commands
 
-Run these from this folder.
+- npm run build: build the app
+- npx devvit upload: upload a new version to Reddit
+- npx devvit logs r/SUBREDDIT: watch the app's logs
 
-```sh
-npm run build                 # build the app
-npx devvit upload             # upload a new version to Reddit
-npx devvit install r/<sub> trendingtvbackdrops@<version>   # install or upgrade on a subreddit
-npx devvit logs r/<sub>       # watch the app's logs
-```
-
-A moderator can also post straight away from the subreddit menu:
-**Post this week's backdrops now**.
-
-## Secrets
-
-The automatic weekly run needs these GitHub repository secrets:
-
-- `TMDB_BEARER_TOKEN` for the movie and TV data
-- `PAGES_PUSH_TOKEN` for publishing the image site
-- `DEVVIT_TOKEN` for uploading the app to Reddit
+A moderator can also post straight away from the subreddit menu with "Post this week's backdrops now".
 
 ## Credits
 
