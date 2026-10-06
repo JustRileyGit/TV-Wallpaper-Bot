@@ -60,3 +60,27 @@ jobs:
           git add -A
           git commit -m "Backdrops $(date -u +%F)"
           git push --force "https://x-access-token:${PAGES_PUSH_TOKEN}@github.com/JustRileyGit/TV-Backdrops.git" main
+      - uses: actions/setup-node@v4
+        if: env.STYLE_USED != 'debug'
+        with:
+          node-version: "24"
+      - name: Update the Reddit app with this week's images
+        if: env.STYLE_USED != 'debug'
+        env:
+          DEVVIT_TOKEN: ${{ secrets.DEVVIT_TOKEN }}
+        working-directory: trendingtvbackdrops
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.devvit
+          printf '%s' "$DEVVIT_TOKEN" > ~/.devvit/token
+          chmod 600 ~/.devvit/token
+          # Put this week's images inside the app
+          python3 make_bundle.py ../site
+          npm ci
+          npm run build
+          # Upload the new version, then install it on the real subreddit
+          npx devvit upload 2>&1 | tee upload.log
+          VERSION=$(sed 's/\x1b\[[0-9;]*m//g' upload.log | grep -o 'bumped app version to: [0-9.]*' | awk '{print $NF}')
+          test -n "$VERSION" || { echo "Could not read the new app version"; exit 1; }
+          echo "Installing version $VERSION on r/WeeklyTVBackdrops"
+          npx devvit install r/WeeklyTVBackdrops "trendingtvbackdrops@$VERSION"
