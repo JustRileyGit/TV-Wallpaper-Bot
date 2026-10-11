@@ -11,7 +11,36 @@ import json
 import os
 import shutil
 import sys
+import time
 from datetime import datetime, timezone
+
+import requests
+
+# TMDB sometimes answers "busy" or hiccups. Without a retry the original script silently
+# falls back to plain text titles (no logo). Retry a few times before giving up.
+_orig_get = requests.get
+
+
+def _retry_get(url, *args, **kwargs):
+    kwargs.setdefault("timeout", 30)
+    last = None
+    for attempt in range(5):
+        try:
+            r = _orig_get(url, *args, **kwargs)
+            if r.status_code not in (429, 500, 502, 503, 504):
+                return r
+            last = r
+            wait = float(r.headers.get("Retry-After", 0) or 0) or 1.5 * (attempt + 1)
+        except requests.RequestException as exc:
+            print(f"Request problem, retrying: {exc}")
+            last, wait = None, 1.5 * (attempt + 1)
+        time.sleep(min(wait, 10))
+    if last is None:
+        return _orig_get(url, *args, **kwargs)
+    return last
+
+
+requests.get = _retry_get
 
 STYLE = sys.argv[1] if len(sys.argv) > 1 else "color"
 SCRIPTS = {"color": "TMDB_color.py", "normal": "TMDB.py"}
