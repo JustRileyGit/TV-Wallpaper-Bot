@@ -139,23 +139,23 @@ for _rank, _it in enumerate(trending_items, 1):
 
 LOGO_FALLBACK = '''
 def get_logo(media_type, media_id, language):
-    path = _orig_get_logo(media_type, media_id, language)
-    if path:
-        return path
+    # English logos only, never SVG (the image library cannot draw those), best rated first.
     try:
-        r = requests.get(f"{TMDB_BASE_URL}/{media_type}/{media_id}/images", headers=headers)
-        logos = r.json().get("logos", []) if r.status_code == 200 else []
-        print(f"[logo] {media_type} {media_id}: normal lookup found none; all-language lookup: HTTP {r.status_code}, {len(logos)} logo(s)")
-        ok = [l for l in logos if l.get("iso_639_1") in ("en", None)]
-        if logos and not ok:
-            print(f"[logo] {media_type} {media_id}: only non-English logos exist; using the text title")
-        if ok:
-            best = sorted(ok, key=lambda l: (l.get("iso_639_1") == "en", l.get("vote_average", 0)), reverse=True)[0]
-            print(f"[logo] using fallback logo (language {best.get('iso_639_1')})")
-            return best["file_path"]
+        r = requests.get(f"{TMDB_BASE_URL}/{media_type}/{media_id}/images?include_image_language=en", headers=headers)
+        if r.status_code != 200:
+            print(f"[logo] {media_type} {media_id}: TMDB answered HTTP {r.status_code}; using the text title")
+            return None
+        logos = r.json().get("logos", [])
     except Exception as exc:
-        print(f"[logo] {media_type} {media_id}: fallback lookup failed: {exc}")
-    return None
+        print(f"[logo] {media_type} {media_id}: lookup failed ({exc}); using the text title")
+        return None
+    usable = [l for l in logos if l.get("iso_639_1") == "en" and not str(l.get("file_path", "")).lower().endswith(".svg")]
+    if not usable:
+        svgs = sum(1 for l in logos if str(l.get("file_path", "")).lower().endswith(".svg"))
+        print(f"[logo] {media_type} {media_id}: no usable English logo ({len(logos)} English found, {svgs} of them SVG); using the text title")
+        return None
+    best = sorted(usable, key=lambda l: (l.get("vote_average", 0), l.get("width", 0)), reverse=True)[0]
+    return best["file_path"]
 '''
 
 
@@ -171,7 +171,7 @@ def build(style, total):
     src = cut(src, "# Endpoint for trending shows", "# Create a directory to save the backgrounds", NEW_FETCH)
     # 2. processing loops (to end of file)
     src = cut(src, "# Process each trending movie", None, NEW_LOOP)
-    # 2c. logo lookup: keep the original, then fall back to the best English (or language-neutral) logo and log why a logo is missing
+    # 2c. logo lookup: keep the original, then fall back to the English-only logo and log why a logo is missing
     dg = "def get_logo(media_type, media_id, language):\n"
     assert src.count(dg) == 1, "get_logo changed upstream"
     src = src.replace(dg, LOGO_FALLBACK + "\n\ndef _orig_get_logo(media_type, media_id, language):\n")
