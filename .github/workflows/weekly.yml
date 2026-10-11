@@ -2,8 +2,8 @@ name: Weekly backdrops
 
 on:
   schedule:
-    - cron: "17 2 * * 0"   # Sundays 02:17 UTC: main run (off-peak minute)
-    - cron: "47 3 * * 0"   # Sundays 03:47 UTC: backup run, does nothing if the main run already worked
+    - cron: "17 2 * * 1"   # Mondays 02:17 UTC: main run (off-peak minute)
+    - cron: "47 3 * * 1"   # Mondays 03:47 UTC: backup run, does nothing if the main run already worked
   workflow_dispatch:
     inputs:
       style:
@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Backup run? Stop if this week's main run already worked
-        if: github.event_name == 'schedule' && github.event.schedule == '47 3 * * 0'
+        if: github.event_name == 'schedule' && github.event.schedule == '47 3 * * 1'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
