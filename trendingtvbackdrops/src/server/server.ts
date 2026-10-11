@@ -28,6 +28,16 @@ function scheduleNext(ms: number): Promise<string> {
   return scheduler.runJob({name: 'post-next', runAt: new Date(Date.now() + ms), data: {}})
 }
 
+const NOTIFY_USER = 'RileyWasTaken'
+
+async function notify(subject: string, text: string): Promise<void> {
+  try {
+    await reddit.sendPrivateMessage({to: NOTIFY_USER, subject, text})
+  } catch (err) {
+    console.error(`could not send the notification message: ${err}`)
+  }
+}
+
 async function start(force: boolean): Promise<string> {
   const existing = await loadState()
   if (existing) {
@@ -55,6 +65,7 @@ async function start(force: boolean): Promise<string> {
 }
 
 async function finish(s: State): Promise<void> {
+  let deleted = 0
   // Reddit creates image posts in the background, so we never get their IDs.
   // Instead, delete this app's own posts that are older than this run.
   try {
@@ -69,6 +80,7 @@ async function finish(s: State): Promise<void> {
       if (post.createdAt.getTime() >= s.startedAt) continue
       try {
         await post.delete()
+        deleted++
       } catch (err) {
         console.error(`could not delete ${post.id}: ${err}`)
       }
@@ -78,6 +90,23 @@ async function finish(s: State): Promise<void> {
   }
   await redis.set('lastDone', s.generated)
   await redis.del('state')
+  await notify(
+    'Weekly backdrops posted',
+    `All ${s.titles.length} backdrops for week ${s.generated} are posted on r/${context.subredditName}. Removed ${deleted} old post(s).`
+  )
+}
+
+// Second timer check: if the images are stale (GitHub did not deliver new ones), say so.
+async function check(): Promise<string> {
+  const ageDays = (Date.now() - Date.parse(`${BUNDLE.generated}T00:00:00Z`)) / 86400000
+  if (!(ageDays <= 3) && !(await loadState())) {
+    await notify(
+      'Weekly backdrops: no new images',
+      `The newest images in the app are from ${BUNDLE.generated}, so nothing new was posted this week. Check the Actions tab on GitHub.`
+    )
+    return `No new images this week (latest bundle ${BUNDLE.generated}).`
+  }
+  return start(false)
 }
 
 async function postNext(): Promise<void> {
@@ -136,6 +165,9 @@ export async function onReq(req: IncomingMessage, res: ServerResponse): Promise<
     switch (req.url) {
       case '/internal/scheduler/weekly-start':
         console.log(await start(false))
+        return writeJson(res, 200, {})
+      case '/internal/scheduler/weekly-check':
+        console.log(await check())
         return writeJson(res, 200, {})
       case '/internal/scheduler/post-next':
         await postNext()
