@@ -2,7 +2,8 @@ name: Weekly backdrops
 
 on:
   schedule:
-    - cron: "0 4 * * 0"   # Sundays 04:00 UTC, before the Reddit app posts at 08:00 UTC
+    - cron: "17 2 * * 0"   # Sundays 02:17 UTC: main run (off-peak minute)
+    - cron: "47 3 * * 0"   # Sundays 03:47 UTC: backup run, does nothing if the main run already worked
   workflow_dispatch:
     inputs:
       style:
@@ -16,14 +17,28 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: read
     timeout-minutes: 30
     steps:
+      - name: Backup run? Stop if this week's main run already worked
+        if: github.event_name == 'schedule' && github.event.schedule == '47 3 * * 0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          DONE=$(gh run list --repo "${{ github.repository }}" --workflow "${{ github.workflow }}" --status success --created ">=$(date -u +%F)" --json databaseId --jq 'length')
+          echo "Successful runs today: $DONE"
+          if [ "$DONE" -gt 0 ]; then echo "SKIP_ALL=true" >> "$GITHUB_ENV"; echo "The main run already worked; nothing to do."; fi
       - uses: actions/checkout@v4
+        if: env.SKIP_ALL != 'true'
       - uses: actions/setup-python@v5
+        if: env.SKIP_ALL != 'true'
         with:
           python-version: "3.12"
-      - run: pip install -r requirements.txt
+      - name: Install requirements
+        if: env.SKIP_ALL != 'true'
+        run: pip install -r requirements.txt
       - name: Build images
+        if: env.SKIP_ALL != 'true'
         env:
           TMDB_BEARER_TOKEN: ${{ secrets.TMDB_BEARER_TOKEN }}
           CHOSEN: ${{ inputs.style }}
@@ -45,20 +60,20 @@ jobs:
           echo "STYLE_USED=$STYLE" >> "$GITHUB_ENV"
           python make_wallpapers.py "$STYLE"
       - name: Upload samples (debug only)
-        if: env.STYLE_USED == 'debug'
+        if: env.STYLE_USED == 'debug' && env.SKIP_ALL != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: debug-samples
           path: debug/
       - name: Save full-size images for download
-        if: env.STYLE_USED != 'debug'
+        if: env.STYLE_USED != 'debug' && env.SKIP_ALL != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: full-size-backdrops
           path: site/*.jpg
           retention-days: 7
       - name: Update the preview gallery in README.md
-        if: env.STYLE_USED != 'debug'
+        if: env.STYLE_USED != 'debug' && env.SKIP_ALL != 'true'
         run: |
           set -euo pipefail
           sudo apt-get install -y fonts-dejavu-core > /dev/null 2>&1 || true
@@ -74,11 +89,11 @@ jobs:
             git push
           fi
       - uses: actions/setup-node@v4
-        if: env.STYLE_USED != 'debug'
+        if: env.STYLE_USED != 'debug' && env.SKIP_ALL != 'true'
         with:
           node-version: "24"
       - name: Update the Reddit app with this week's images
-        if: env.STYLE_USED != 'debug'
+        if: env.STYLE_USED != 'debug' && env.SKIP_ALL != 'true'
         env:
           DEVVIT_TOKEN: ${{ secrets.DEVVIT_TOKEN }}
         working-directory: trendingtvbackdrops
