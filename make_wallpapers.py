@@ -137,6 +137,28 @@ for _rank, _it in enumerate(trending_items, 1):
 '''
 
 
+LOGO_FALLBACK = '''
+def get_logo(media_type, media_id, language):
+    path = _orig_get_logo(media_type, media_id, language)
+    if path:
+        return path
+    try:
+        r = requests.get(f"{TMDB_BASE_URL}/{media_type}/{media_id}/images", headers=headers)
+        logos = r.json().get("logos", []) if r.status_code == 200 else []
+        print(f"[logo] {media_type} {media_id}: normal lookup found none; all-language lookup: HTTP {r.status_code}, {len(logos)} logo(s)")
+        ok = [l for l in logos if l.get("iso_639_1") in ("en", None)]
+        if logos and not ok:
+            print(f"[logo] {media_type} {media_id}: only non-English logos exist; using the text title")
+        if ok:
+            best = sorted(ok, key=lambda l: (l.get("iso_639_1") == "en", l.get("vote_average", 0)), reverse=True)[0]
+            print(f"[logo] using fallback logo (language {best.get('iso_639_1')})")
+            return best["file_path"]
+    except Exception as exc:
+        print(f"[logo] {media_type} {media_id}: fallback lookup failed: {exc}")
+    return None
+'''
+
+
 def build(style, total):
     """Run the patched original script; returns the list of built images."""
     script = os.path.abspath(SCRIPTS[style])
@@ -149,6 +171,10 @@ def build(style, total):
     src = cut(src, "# Endpoint for trending shows", "# Create a directory to save the backgrounds", NEW_FETCH)
     # 2. processing loops (to end of file)
     src = cut(src, "# Process each trending movie", None, NEW_LOOP)
+    # 2c. logo lookup: keep the original, then fall back to the best English (or language-neutral) logo and log why a logo is missing
+    dg = "def get_logo(media_type, media_id, language):\n"
+    assert src.count(dg) == 1, "get_logo changed upstream"
+    src = src.replace(dg, LOGO_FALLBACK + "\n\ndef _orig_get_logo(media_type, media_id, language):\n")
     # 3. rank prefix in file names
     old = 'f"{clean_filename(title)}.jpg"'
     assert src.count(old) == 1, "filename pattern changed upstream"
