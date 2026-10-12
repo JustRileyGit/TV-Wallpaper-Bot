@@ -25,11 +25,11 @@
     "tasks": {
       "weekly-start": {
         "endpoint": "/internal/scheduler/weekly-start",
-        "cron": "*/30 13-15 * * 1"
+        "cron": "0 4-7 * * 3"
       },
       "weekly-check": {
         "endpoint": "/internal/scheduler/weekly-check",
-        "cron": "45 15 * * 1"
+        "cron": "0 8 * * 3"
       },
       "post-next": {
         "endpoint": "/internal/scheduler/post-next"

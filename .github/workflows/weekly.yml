@@ -1,9 +1,19 @@
 name: Weekly backdrops
 
+# The title each run shows in the Actions list: tells you at a glance who started it.
+run-name: "${{ github.event_name == 'schedule' && 'Auto (GitHub timer)' || format('Manual ({0})', inputs.style) }}"
+
+# Only one run at a time, so two runs can never install on top of each other.
+concurrency:
+  group: weekly-backdrops
+  cancel-in-progress: false
+
 on:
   schedule:
-    - cron: "30 13 * * 1"   # TEST: today 13:30 UTC = 14:30 UK, main run
-    - cron: "20 14 * * 1"   # TEST: today 14:20 UTC = 15:20 UK, backup run, does nothing if the main run already worked
+    # TEST WEEK: three chances on Tuesday. Each one stops itself if a build already worked in the last 20 hours.
+    - cron: "17 12 * * 2"   # Tuesday 12:17 UTC (13:17 UK in summer time)
+    - cron: "17 15 * * 2"   # Tuesday 15:17 UTC (16:17 UK in summer time)
+    - cron: "17 18 * * 2"   # Tuesday 18:17 UTC (19:17 UK in summer time)
   workflow_dispatch:
     inputs:
       style:
@@ -20,15 +30,17 @@ jobs:
       actions: read
     timeout-minutes: 30
     steps:
-      - name: Backup run? Stop if this week's main run already worked
-        if: github.event_name == 'schedule' && github.event.schedule == '20 14 * * 1'
+      - name: Already built recently? Then stop (scheduled runs only)
+        if: github.event_name == 'schedule'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          SINCE=$(date -u -d '12 hours ago' +%Y-%m-%dT%H:%M:%SZ)
-          DONE=$(gh run list --repo "${{ github.repository }}" --workflow "${{ github.workflow }}" --status success --created ">=$SINCE" --json databaseId --jq 'length')
-          echo "Successful runs in the last 12 hours: $DONE"
-          if [ "$DONE" -gt 0 ]; then echo "SKIP_ALL=true" >> "$GITHUB_ENV"; echo "The main run already worked; nothing to do."; fi
+          # Counts successful runs in the last 20 hours, ignoring DEBUG test runs
+          # (they publish nothing). Earlier attempts that skipped themselves also count.
+          SINCE=$(date -u -d '20 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          DONE=$(gh run list --repo "${{ github.repository }}" --workflow "${{ github.workflow }}" --status success --created ">=$SINCE" --json databaseId,displayTitle --jq '[.[] | select(.displayTitle | test("DEBUG") | not)] | length')
+          echo "Successful runs in the last 20 hours: $DONE"
+          if [ "$DONE" -gt 0 ]; then echo "SKIP_ALL=true" >> "$GITHUB_ENV"; echo "A build already worked recently; nothing to do."; fi
       - uses: actions/checkout@v4
         if: env.SKIP_ALL != 'true'
       - uses: actions/setup-python@v5
