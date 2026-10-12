@@ -36,7 +36,7 @@ This product uses TMDB and the TMDB APIs but is not endorsed, certified, or othe
 <!-- GALLERY:START -->
 ## This week's backdrops
 
-Week of 2026-10-11. Small previews; the full-size images are posted on Reddit.
+Week of 2026-10-12. Small previews; the full-size images are posted on Reddit.
 
 <p align="center"><img src="gallery/reel.jpg" width="100%" alt="This week's backdrops"></p>
 <!-- GALLERY:END -->
