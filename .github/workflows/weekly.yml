@@ -2,8 +2,8 @@ name: Weekly backdrops
 
 on:
   schedule:
-    - cron: "17 2 * * 1"   # Mondays 02:17 UTC: main run (off-peak minute)
-    - cron: "47 3 * * 1"   # Mondays 03:47 UTC: backup run, does nothing if the main run already worked
+    - cron: "30 13 * * 1"   # TEST: today 13:30 UTC = 14:30 UK, main run
+    - cron: "20 14 * * 1"   # TEST: today 14:20 UTC = 15:20 UK, backup run, does nothing if the main run already worked
   workflow_dispatch:
     inputs:
       style:
@@ -21,12 +21,13 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Backup run? Stop if this week's main run already worked
-        if: github.event_name == 'schedule' && github.event.schedule == '47 3 * * 1'
+        if: github.event_name == 'schedule' && github.event.schedule == '20 14 * * 1'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          DONE=$(gh run list --repo "${{ github.repository }}" --workflow "${{ github.workflow }}" --status success --created ">=$(date -u +%F)" --json databaseId --jq 'length')
-          echo "Successful runs today: $DONE"
+          SINCE=$(date -u -d '12 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          DONE=$(gh run list --repo "${{ github.repository }}" --workflow "${{ github.workflow }}" --status success --created ">=$SINCE" --json databaseId --jq 'length')
+          echo "Successful runs in the last 12 hours: $DONE"
           if [ "$DONE" -gt 0 ]; then echo "SKIP_ALL=true" >> "$GITHUB_ENV"; echo "The main run already worked; nothing to do."; fi
       - uses: actions/checkout@v4
         if: env.SKIP_ALL != 'true'

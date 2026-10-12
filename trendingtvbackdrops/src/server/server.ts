@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto'
 import type {IncomingMessage, ServerResponse} from 'node:http'
 import {context, media, reddit, redis, scheduler} from '@devvit/web/server'
 import {BUNDLE} from './bundle.ts'
@@ -9,6 +10,7 @@ const STALE_MS = 10 * 60 * 1000
 
 type State = {
   generated: string
+  buildId?: string
   titles: string[]
   next: number
   startedAt: number
@@ -26,6 +28,24 @@ const saveState = (s: State) => redis.set('state', JSON.stringify({...s, updated
 
 function scheduleNext(ms: number): Promise<string> {
   return scheduler.runJob({name: 'post-next', runAt: new Date(Date.now() + ms), data: {}})
+}
+
+// A build id tells two builds apart even when they are made on the same day:
+// the date plus a fingerprint of the titles and pictures. The same pictures always
+// give the same id (so nothing is posted twice); new pictures give a new id.
+let cachedBuildId: string | undefined
+export function buildId(): string {
+  if (!cachedBuildId) {
+    const h = createHash('sha1')
+    for (const i of BUNDLE.items.slice(0, MAX_ITEMS)) {
+      h.update(i.title)
+      h.update('\n')
+      h.update(i.dataUrl)
+      h.update('\n')
+    }
+    cachedBuildId = `${BUNDLE.generated}-${h.digest('hex').slice(0, 10)}`
+  }
+  return cachedBuildId
 }
 
 const NOTIFY_USER = 'RileyWasTaken'
@@ -51,17 +71,19 @@ async function start(force: boolean): Promise<string> {
   }
   const items = BUNDLE.items.slice(0, MAX_ITEMS)
   if (items.length < 1) throw new Error('no images are bundled in this app version')
-  if (!force && (await redis.get('lastDone')) === BUNDLE.generated)
-    return `Week ${BUNDLE.generated} already posted; nothing to do.`
+  const id = buildId()
+  if (!force && (await redis.get('lastDone')) === id)
+    return `These images (${id}) are already posted; nothing to do.`
   await saveState({
     generated: BUNDLE.generated,
+    buildId: id,
     titles: items.map(i => i.title),
     next: 0,
     startedAt: Date.now(),
     retries: 0,
   })
   await scheduleNext(1000)
-  return `Started week ${BUNDLE.generated}: ${items.length} images.`
+  return `Started ${id}: ${items.length} images.`
 }
 
 async function finish(s: State): Promise<void> {
@@ -88,7 +110,7 @@ async function finish(s: State): Promise<void> {
   } catch (err) {
     console.error(`cleanup of old posts failed: ${err}`)
   }
-  await redis.set('lastDone', s.generated)
+  await redis.set('lastDone', s.buildId ?? s.generated)
   await redis.del('state')
   await notify(
     'Weekly backdrops posted',
