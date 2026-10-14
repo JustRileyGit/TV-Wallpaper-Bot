@@ -11,6 +11,7 @@ const STALE_MS = 10 * 60 * 1000
 type State = {
   generated: string
   buildId?: string
+  postedOn?: string
   titles: string[]
   next: number
   startedAt: number
@@ -48,6 +49,20 @@ export function buildId(): string {
   return cachedBuildId
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+// Today's date in UK time, written like "13 Oct 2026" (fixed month names, so it never changes with the system).
+function ukDate(now = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/London',
+    day: 'numeric',
+    month: 'numeric',
+    year: 'numeric',
+  }).formatToParts(now)
+  const get = (t: string) => Number(parts.find(p => p.type === t)!.value)
+  return `${get('day')} ${MONTHS[get('month') - 1]} ${get('year')}`
+}
+
 const NOTIFY_USER = 'RileyWasTaken'
 
 async function notify(subject: string, text: string): Promise<void> {
@@ -77,6 +92,7 @@ async function start(force: boolean): Promise<string> {
   await saveState({
     generated: BUNDLE.generated,
     buildId: id,
+    postedOn: ukDate(),
     titles: items.map(i => i.title),
     next: 0,
     startedAt: Date.now(),
@@ -143,7 +159,7 @@ async function postNext(): Promise<void> {
     const up = await media.upload({url: image.dataUrl, type: 'image'})
     await reddit.submitPost({
       subredditName: context.subredditName,
-      title,
+      title: s.postedOn ? `${title} (${s.postedOn})` : title,
       kind: 'image',
       imageUrls: [up.mediaUrl],
     })

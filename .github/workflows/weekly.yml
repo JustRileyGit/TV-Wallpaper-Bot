@@ -10,10 +10,10 @@ concurrency:
 
 on:
   schedule:
-    # TEST WEEK: three chances on Tuesday. Each one stops itself if a build already worked in the last 20 hours.
-    - cron: "17 12 * * 2"   # Tuesday 12:17 UTC (13:17 UK in summer time)
-    - cron: "17 15 * * 2"   # Tuesday 15:17 UTC (16:17 UK in summer time)
-    - cron: "17 18 * * 2"   # Tuesday 18:17 UTC (19:17 UK in summer time)
+    # Saturday builds. Two chances, because GitHub's timer can arrive hours late.
+    # Each one stops itself if a build already worked in the last 20 hours.
+    - cron: "17 2 * * 6"    # Saturday 02:17 UTC (03:17 UK in summer time)
+    - cron: "17 10 * * 6"   # Saturday 10:17 UTC (11:17 UK in summer time)
   workflow_dispatch:
     inputs:
       style:
