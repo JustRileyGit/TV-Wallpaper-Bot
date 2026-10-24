@@ -85,7 +85,7 @@ jobs:
         with:
           name: full-size-backdrops
           path: site/*.jpg
-          retention-days: 1
+          retention-days: 2
       - name: Update the preview gallery in README.md
         if: env.STYLE_USED != 'debug' && env.SKIP_ALL != 'true'
         run: |
