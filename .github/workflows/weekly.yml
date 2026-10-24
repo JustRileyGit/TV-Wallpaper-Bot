@@ -80,11 +80,12 @@ jobs:
           path: debug/
       - name: Save full-size images for download
         if: env.STYLE_USED != 'debug' && env.SKIP_ALL != 'true'
+        continue-on-error: true   # an optional extra: if GitHub's storage is full, carry on to Reddit anyway
         uses: actions/upload-artifact@v4
         with:
           name: full-size-backdrops
           path: site/*.jpg
-          retention-days: 7
+          retention-days: 1
       - name: Update the preview gallery in README.md
         if: env.STYLE_USED != 'debug' && env.SKIP_ALL != 'true'
         run: |
