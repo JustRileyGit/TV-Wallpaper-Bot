@@ -73,7 +73,7 @@ def cut(text, start_marker, end_marker, replacement):
 NEW_FETCH = '''# --- patched: top trending this week, movies and shows mixed ---
 trending_items = []
 _seen = set()
-for _page in (1, 2, 3):
+for _page in (1, 2, 3, 4, 5):
     _r = requests.get(f"{TMDB_BASE_URL}/trending/all/week?language={LANGUAGE}&page={_page}", headers=headers)
     _r.raise_for_status()
     for _it in _r.json().get("results", []):
@@ -90,9 +90,10 @@ for _page in (1, 2, 3):
         if _it["media_type"] == "tv" and should_exclude_tvshow(_it):
             continue
         trending_items.append(_it)
-    if len(trending_items) >= TOTAL:
+    if len(trending_items) >= TOTAL + 40:
         break
-trending_items = trending_items[:TOTAL]
+# keep spares: titles without an English logo are skipped later and the next one moves up
+trending_items = trending_items[:TOTAL + 40]
 print(f"Selected {len(trending_items)} trending items")
 
 '''
@@ -101,8 +102,19 @@ NEW_LOOP = '''# --- patched: one mixed loop in trending order ---
 rank_prefix = ""
 manifest_items = []
 custom_text = "Now Trending on"
+_built = 0
 for _rank, _it in enumerate(trending_items, 1):
-    rank_prefix = f"{_rank:02d}_"
+    if _built >= TOTAL:
+        break
+    # only titles that have an English logo; otherwise skip and let the next one in the list move up
+    try:
+        _has_logo = get_logo(_it["media_type"], _it["id"], language="en")
+    except Exception:
+        _has_logo = None
+    if not _has_logo:
+        print(f"Skipped #{_rank} {_it.get('title') or _it.get('name')}: no English logo, next title moves up")
+        continue
+    rank_prefix = f"{_built + 1:02d}_"
     try:
         if _it["media_type"] == "movie":
             movie = _it
@@ -134,6 +146,7 @@ for _rank, _it in enumerate(trending_items, 1):
     if os.path.exists(os.path.join(background_dir, _file)):
         _label = plain
         manifest_items.append({"file": _file, "title": _label[:300]})
+        _built += 1
 '''
 
 
