@@ -1,0 +1,195 @@
+{
+  "today": "2026-10-30",
+  "popular": [
+    {
+      "id": 1,
+      "name": "Sample Person One",
+      "popularity": 120.5
+    },
+    {
+      "id": 2,
+      "name": "Sample Person Two (Wikidata missing the death)",
+      "popularity": 98.1
+    },
+    {
+      "id": 3,
+      "name": "Sample Person Three (dates disagree)",
+      "popularity": 90.0
+    },
+    {
+      "id": 4,
+      "name": "Sample Person Four (died long ago)",
+      "popularity": 80.0
+    },
+    {
+      "id": 5,
+      "name": "Sample Person Five (still alive)",
+      "popularity": 70.0
+    },
+    {
+      "id": 6,
+      "name": "Sample Person Six (no Wikidata entry)",
+      "popularity": 60.0
+    }
+  ],
+  "person": {
+    "1": {
+      "name": "Sample Person One",
+      "birthday": "1940-07-13",
+      "deathday": "2026-10-28",
+      "profile_path": "/x.jpg",
+      "known_for_department": "Acting",
+      "place_of_birth": "Sampletown, England"
+    },
+    "2": {
+      "name": "Sample Person Two",
+      "birthday": "1950-01-02",
+      "deathday": "2026-10-29",
+      "profile_path": "/x.jpg"
+    },
+    "3": {
+      "name": "Sample Person Three",
+      "birthday": "1960-03-04",
+      "deathday": "2026-10-29",
+      "profile_path": "/x.jpg"
+    },
+    "4": {
+      "name": "Sample Person Four",
+      "birthday": "1930-05-06",
+      "deathday": "2026-08-01",
+      "profile_path": "/x.jpg"
+    },
+    "5": {
+      "name": "Sample Person Five",
+      "birthday": "1970-09-09",
+      "deathday": null,
+      "profile_path": "/x.jpg"
+    },
+    "6": {
+      "name": "Sample Person Six",
+      "birthday": "1955-11-11",
+      "deathday": "2026-10-27",
+      "profile_path": "/x.jpg"
+    }
+  },
+  "external_ids": {
+    "1": {
+      "wikidata_id": "Q1"
+    },
+    "2": {
+      "wikidata_id": "Q2"
+    },
+    "3": {
+      "wikidata_id": "Q3"
+    },
+    "4": {
+      "wikidata_id": "Q4"
+    },
+    "5": {
+      "wikidata_id": "Q5"
+    },
+    "6": {
+      "wikidata_id": null
+    }
+  },
+  "wikidata": {
+    "Q1": {
+      "claims": {
+        "P569": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1940-07-13T00:00:00Z",
+                  "precision": 11
+                }
+              }
+            }
+          }
+        ],
+        "P570": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+2026-10-28T00:00:00Z",
+                  "precision": 11
+                }
+              }
+            }
+          }
+        ]
+      },
+      "descriptions": {
+        "en": {
+          "language": "en",
+          "value": "English actor and director"
+        }
+      }
+    },
+    "Q2": {
+      "claims": {
+        "P569": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1950-01-02T00:00:00Z",
+                  "precision": 11
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "Q3": {
+      "claims": {
+        "P569": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1960-03-04T00:00:00Z",
+                  "precision": 11
+                }
+              }
+            }
+          }
+        ],
+        "P570": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+2026-10-20T00:00:00Z",
+                  "precision": 11
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "Q4": {
+      "claims": {}
+    },
+    "Q5": {
+      "claims": {}
+    }
+  },
+  "credits": {
+    "1": {
+      "works": [
+        "The Sample Chronicles",
+        "Beyond the Horizon",
+        "Midnight Harbour"
+      ],
+      "backdrop": "/x.jpg",
+      "roles": [
+        "Captain Marlow",
+        "Dr Ashby"
+      ]
+    }
+  }
+}

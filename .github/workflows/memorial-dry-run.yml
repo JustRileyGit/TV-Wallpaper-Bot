@@ -1,0 +1,35 @@
+name: Memorial dry run
+
+# Looks for very famous people who died recently and makes the memorial picture.
+# DRY RUN: it only prints what it found and makes the picture. It posts NOTHING to Reddit.
+run-name: "Memorial dry run"
+
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install requirements
+        run: pip install -r requirements.txt
+      - name: Get the wallpaper font
+        run: curl -fsSL -o Roboto-Light.ttf https://github.com/googlefonts/roboto/raw/main/src/hinted/Roboto-Light.ttf
+      - name: Run memorial check (dry run)
+        env:
+          TMDB_BEARER_TOKEN: ${{ secrets.TMDB_BEARER_TOKEN }}
+        run: python memorial.py
+      - name: Save the picture(s) so you can look at them
+        continue-on-error: true   # optional extra: carry on if GitHub's storage is full
+        uses: actions/upload-artifact@v4
+        with:
+          name: memorial-preview
+          path: memorial/
+          retention-days: 2
