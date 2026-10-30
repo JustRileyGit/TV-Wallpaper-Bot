@@ -144,15 +144,44 @@ class Live:
         back = next((c["backdrop_path"] for c in rows if c.get("backdrop_path")), None)
         return works[:3], back, roles[:2]
 
+    def commons_candidates(self, qid):
+        """Landscape photos from the person's own Wikimedia Commons category, only ones with a licence that
+        allows reuse with credit. Returns [("landscape", url, label, credit_text)], biggest first."""
+        ent = self.wikidata(qid)
+        cat = ent["claims"]["P373"][0]["mainsnak"]["datavalue"]["value"]
+        j = self._get(
+            "https://commons.wikimedia.org/w/api.php", UA,
+            {"action": "query", "format": "json", "generator": "categorymembers", "gcmtitle": f"Category:{cat}",
+             "gcmtype": "file", "gcmlimit": 100, "prop": "imageinfo", "iiprop": "url|size|mime|extmetadata",
+             "iiurlwidth": 2560},
+        ).json()
+        rows = []
+        for pg in (j.get("query", {}).get("pages", {}) or {}).values():
+            ii = (pg.get("imageinfo") or [{}])[0]
+            w, h, md = ii.get("width", 0), ii.get("height", 0), ii.get("extmetadata", {})
+            lic = (md.get("LicenseShortName", {}).get("value") or "").strip()
+            low = lic.lower()
+            ok_lic = low.startswith(("cc by", "cc0", "public domain", "pd")) and " nc" not in low and " nd" not in low
+            if ii.get("mime") not in ("image/jpeg", "image/png") or w < 2000 or not 1.4 <= w / max(h, 1) <= 2.2:
+                continue
+            if not ok_lic or md.get("NonFree", {}).get("value", "").lower() == "true":
+                continue
+            artist = re.sub(r"<[^>]+>", "", md.get("Artist", {}).get("value") or "").strip() or "Unknown author"
+            artist = re.sub(r"\s+", " ", artist)[:60]
+            credit = f"Photo: {artist} / {lic}, via Wikimedia Commons"
+            rows.append((w, ii.get("thumburl") or ii["url"], f"Commons photo {pg.get('title', '')}", credit))
+        rows.sort(key=lambda r: -r[0])
+        return [("landscape", u, lab, cr) for _, u, lab, cr in rows[:10]]
+
     def _download(self, path):
         r = self._get(f"https://image.tmdb.org/t/p/original{path}", UA)
         return Image.open(BytesIO(r.content)).convert("RGB")
 
-    def photo(self, pid):
+    def photo(self, pid, qid=None):
         """Pick a good picture of the person, or refuse. Candidates, best first: landscape pictures TMDB
         has tagged with them, then their portrait photos. Each must pass check_photo(); the first that
         does is used. If none pass, raise, and no memorial is made."""
-        self.photo_kind, self.photo_note = "portrait", ""
+        self.photo_kind, self.photo_note, self.photo_credit = "portrait", "", ""
         tried = []
         cands = []
         try:
@@ -165,14 +194,20 @@ class Live:
                 cands.append(("landscape", t["file_path"], f"still from {m.get('title') or m.get('name') or '?'}"))
         except Exception as exc:
             tried.append(f"tagged pictures unavailable ({exc})")
+        if qid:
+            try:
+                cands += self.commons_candidates(qid)
+            except Exception as exc:
+                tried.append(f"Wikimedia Commons unavailable ({exc})")
         profiles = self._get(f"{TMDB}/person/{pid}/images", self.auth).json().get("profiles", [])
         profiles = [p for p in profiles if p.get("width", 0) >= 700 and p.get("height", 0) > p.get("width", 0)]
         profiles.sort(key=lambda p: (p.get("vote_average", 0), p.get("vote_count", 0), p.get("width", 0)), reverse=True)
         for p in profiles[:8]:
             cands.append(("portrait", p["file_path"], "portrait photo"))
-        for kind, path, label in cands:
+        for kind, path, label, *extra in cands:
             try:
-                img = self._download(path)
+                img = self._download(path) if not path.startswith("http") else Image.open(
+                    BytesIO(self._get(path, UA).content)).convert("RGB")
                 ok, why, face = check_photo(img, kind == "landscape")
             except Exception as exc:
                 tried.append(f"{label} {path}: error {exc}")
@@ -181,6 +216,7 @@ class Live:
                 tried.append(f"{label} {path}: rejected, {why}")
                 continue
             self.photo_kind = kind
+            self.photo_credit = extra[0] if extra else ""
             self.photo_note = f"{label} {path} ({why})"
             if kind == "landscape":
                 img = crop_16_9(img, face)
@@ -238,7 +274,9 @@ class Mock:
         c = self.d.get("credits", {}).get(str(pid), {})
         return c.get("works", []), c.get("backdrop"), c.get("roles", [])
 
-    def photo(self, pid):
+    photo_credit = ""
+
+    def photo(self, pid, qid=None):
         # use a supplied picture if there is one (MEMORIAL_BACKDROP=FILE), else a plain stand-in portrait
         if os.environ.get("MEMORIAL_BACKDROP"):
             return Image.open(os.environ["MEMORIAL_BACKDROP"]).convert("RGB")
@@ -278,8 +316,8 @@ def check_photo(img, landscape):
     if landscape:
         if not 0.06 <= fr <= 0.45:
             return False, f"face size {fr:.0%} of width is not in 6-45%", face
-        if not 0.45 <= cx <= 0.92:
-            return False, f"face is at {cx:.0%} across, needs to be 45-92% (right side)", face
+        if not 0.40 <= cx <= 0.92:
+            return False, f"face is at {cx:.0%} across, needs to be 40-92% (right side)", face
     else:
         if not 0.18 <= fr <= 0.7:
             return False, f"face size {fr:.0%} of width is not in 18-70%", face
@@ -514,6 +552,10 @@ def make_image(person, backdrop):
         y = cy + i * 90
         d.text((210 + off, y + off), line, font=f60, fill=shadow)
         d.text((210, y), line, font=f60, fill=white)
+    if person.get("credit"):  # small photo credit, as the photo's licence requires
+        f36 = load_font(36)
+        d.text((210 + off, 1960 + off), person["credit"], font=f36, fill=shadow)
+        d.text((210, 1960), person["credit"], font=f36, fill=(210, 210, 210))
     return img.convert("RGB")
 
 
@@ -562,13 +604,14 @@ def main():
     items = []
     for p in found:
         try:
-            photo = src.photo(p["tmdb_id"])
+            photo = src.photo(p["tmdb_id"], p.get("wikidata_id"))
             born = parse_date(p.get("born"))
             died = parse_date(p["died"])
             if born and died:
                 p["age"] = died.year - born.year - ((died.month, died.day) < (born.month, born.day))
             back = photo if getattr(src, "photo_kind", "portrait") == "landscape" else landscape_from_portrait(photo)
             img = make_image(p, back)
+            p["credit"] = getattr(src, "photo_credit", "")
             note = getattr(src, "photo_note", "")
             if note:
                 print(f"  PICTURE {p['name']}: {note}")
@@ -580,7 +623,7 @@ def main():
         yrs = f" ({p['born'][:4]}–{p['died'][:4]})" if p.get("born") else f" ({p['died'][:4]})"
         items.append(
             {"title": f"In memory of {p['name']}{yrs}", "file": fname, "tmdb_id": p["tmdb_id"],
-             "died": p["died"], "wikidata_id": p["wikidata_id"]}
+             "died": p["died"], "wikidata_id": p["wikidata_id"], "credit": p.get("credit", "")}
         )
     with open(os.path.join(OUT, "memorial.json"), "w", encoding="utf-8") as f:
         json.dump({"generated": str(today), "items": items}, f, indent=2, ensure_ascii=False)
