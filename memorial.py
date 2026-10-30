@@ -576,6 +576,16 @@ LOVED_BY = [
 ]
 
 
+def load_lines():
+    """Fixed wordings for particular people, in memorial_lines.json:
+    {"<tmdb id>": {"loved_by": "...", "tribute": "..."}}. Either part may be left out."""
+    try:
+        with open(os.path.join(HERE, "memorial_lines.json"), encoding="utf-8") as f:
+            return {k: v for k, v in json.load(f).items() if not k.startswith("_")}
+    except (OSError, ValueError):
+        return {}
+
+
 def pick(options, key, salt):
     """Always the same choice for the same person, different people get different ones."""
     import hashlib
@@ -612,7 +622,8 @@ def short_bio(person):
         parts.append(f"Born in {place} on {born.day} {MONTHS_FULL[born.month - 1]} {born.year}.")
     elif born:
         parts.append(f"Born on {born.day} {MONTHS_FULL[born.month - 1]} {born.year}.")
-    parts.append(pick(LOVED_BY, person.get("tmdb_id", person.get("name")), "loved"))
+    fixed = load_lines().get(str(person.get("tmdb_id")), {}).get("loved_by")
+    parts.append(fixed or pick(LOVED_BY, person.get("tmdb_id", person.get("name")), "loved"))
     return " ".join(parts)
 
 
@@ -695,7 +706,7 @@ def make_image(person, backdrop):
 
     # tribute + "In Loving Memory" (where "Now Trending on" normally sits; no TMDB logo)
     f60 = load_font(60)
-    tribute = os.environ.get("MEMORIAL_TRIBUTE") or pick(TRIBUTES, person.get("tmdb_id", person.get("name")), "tribute")
+    tribute = os.environ.get("MEMORIAL_TRIBUTE") or load_lines().get(str(person.get("tmdb_id")), {}).get("tribute") or pick(TRIBUTES, person.get("tmdb_id", person.get("name")), "tribute")
     d.text((210 + off, cy + off), tribute, font=f60, fill=shadow)
     d.text((210, cy), tribute, font=f60, fill=white)
 
