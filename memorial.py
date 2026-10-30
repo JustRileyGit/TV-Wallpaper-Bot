@@ -361,19 +361,27 @@ def short_bio(person):
 
 
 def landscape_from_portrait(photo):
-    """Crop the person's photo to a 16:9 landscape that fills the whole frame, like the normal backdrops.
-    Faces sit in the upper part of a portrait, so the crop is centred about a third of the way down."""
-    w, h = photo.size
-    ch = int(w * 9 / 16)
-    if ch >= h:  # already landscape (or nearly): crop the sides instead
-        cw = int(h * 16 / 9)
-        left = (w - cw) // 2
-        crop = photo.crop((left, 0, left + cw, h))
-    else:
-        top = int(h * 0.30 - ch / 2)
-        top = max(0, min(top, h - ch))
-        crop = photo.crop((0, top, w, top + ch))
-    return crop.resize((1920, 1080), Image.LANCZOS)
+    """Fill a 16:9 frame from the person's photo without cutting their face off: a soft, dark blur of the
+    same photo fills the frame, and the whole photo sits on the right, flush to the edge, with its left
+    edge melted into the blur (so there is no hard border). Same drawing code as the normal backdrops."""
+    fw, fh = 1920, 1080
+    # soft background from the photo itself
+    bg = photo.resize((fw, int(photo.height * fw / photo.width)), Image.LANCZOS)
+    top = max(0, (bg.height - fh) // 4)
+    bg = bg.crop((0, top, fw, top + fh)).filter(ImageFilter.GaussianBlur(60))
+    bg = Image.eval(bg, lambda v: int(v * 0.55))
+    # the photo itself, a little taller than the frame (the bottom fades out later anyway)
+    pw = 880
+    ph = int(photo.height * pw / photo.width)
+    p = photo.resize((pw, ph), Image.LANCZOS).convert("RGBA")
+    mask = Image.new("L", (pw, ph), 255)
+    ramp = np.linspace(0, 255, 260, dtype=np.float32) ** 1.0
+    arr = np.array(mask, dtype=np.float32)
+    arr[:, :260] = np.minimum(arr[:, :260], ramp[None, :])
+    p.putalpha(Image.fromarray(arr.astype(np.uint8)))
+    out = bg.convert("RGBA")
+    out.alpha_composite(p.crop((0, 0, pw, min(ph, fh))), (fw - pw, 0))
+    return out.convert("RGB")
 
 
 def make_image(person, backdrop):
