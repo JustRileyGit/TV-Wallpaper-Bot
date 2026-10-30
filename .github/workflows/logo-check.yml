@@ -1,0 +1,42 @@
+name: Logo check
+
+# Read-only: shows what logos TMDB has for a title. Publishes nothing.
+run-name: "Logo check (${{ inputs.title }})"
+
+on:
+  workflow_dispatch:
+    inputs:
+      title:
+        description: "Title to look up"
+        required: true
+        default: "Apocalypse Z: New World"
+
+jobs:
+  logos:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - name: Look up logos
+        env:
+          TMDB_BEARER_TOKEN: ${{ secrets.TMDB_BEARER_TOKEN }}
+          TITLE: ${{ inputs.title }}
+        run: |
+          python3 - <<'PY'
+          import os, requests
+          h = {"Authorization": "Bearer " + os.environ["TMDB_BEARER_TOKEN"]}
+          out = []
+          q = os.environ["TITLE"]
+          for kind in ("movie", "tv"):
+              r = requests.get(f"https://api.themoviedb.org/3/search/{kind}", headers=h, params={"query": q}).json()
+              for x in r.get("results", [])[:3]:
+                  i = x["id"]
+                  out.append(f"{kind} {i} {x.get('title') or x.get('name')} {x.get('release_date') or x.get('first_air_date')}")
+                  for label, params in (("en-only", {"include_image_language": "en"}), ("all", {})):
+                      d = requests.get(f"https://api.themoviedb.org/3/{kind}/{i}/images", headers=h, params=params).json()
+                      logos = d.get("logos", [])
+                      out.append(f"  {label}: " + ", ".join(f"{l.get('iso_639_1')}:{l['file_path'][-8:]}:{l.get('vote_average',0):.1f}" for l in logos)[:600])
+          print("\n".join(out))
+          print("::notice title=Logo check::" + "%0A".join(out)[:3800])
+          PY
