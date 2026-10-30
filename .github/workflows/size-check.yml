@@ -1,0 +1,34 @@
+name: Image size check
+
+# Read-only diagnostic: builds this week's images and prints how big each one is. Publishes nothing.
+run-name: "Image size check"
+
+on:
+  workflow_dispatch:
+
+jobs:
+  sizes:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Build and measure
+        env:
+          TMDB_BEARER_TOKEN: ${{ secrets.TMDB_BEARER_TOKEN }}
+        run: |
+          python make_wallpapers.py color
+          python - <<'PY'
+          import glob, os
+          rows = sorted((os.path.getsize(f), os.path.basename(f)) for f in glob.glob("site/*.jpg"))
+          total = sum(r[0] for r in rows)
+          msg = [f"{len(rows)} images, total {total/1e6:.1f} MB, biggest {rows[-1][0]/1e6:.2f} MB, smallest {rows[0][0]/1e6:.2f} MB, average {total/len(rows)/1e6:.2f} MB"]
+          msg += [f"{s/1e6:.2f} MB  {n}" for s, n in rows[-5:]]
+          print("\n".join(msg))
+          print("::notice title=Sizes::" + "%0A".join(msg))
+          PY
