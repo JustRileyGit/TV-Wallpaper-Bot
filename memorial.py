@@ -563,7 +563,32 @@ def load_font(size):
     return ImageFont.load_default()
 
 
-TRIBUTE = os.environ.get("MEMORIAL_TRIBUTE", "Forever in our hearts. Thank you for the memories.")
+# Wordings the system chooses from. The choice is fixed per person (so re-running gives the same words),
+# but different people get different ones. Add more lines here any time.
+TRIBUTES = [
+    "Forever in our hearts. Thank you for the memories.",
+    "Gone but never forgotten. Thank you for the memories.",
+    "You will be missed, and always remembered.",
+    "Thank you for the memories. Rest in peace.",
+    "A light that will never fade. Thank you for the memories.",
+    "Forever remembered, and dearly missed.",
+    "Rest in peace. You will be in our hearts always.",
+]
+LOVED_BY = [
+    "Loved by millions around the world.",
+    "Adored by fans across the world.",
+    "Cherished by people everywhere.",
+    "A name the whole world knew and loved.",
+    "Missed by fans around the world.",
+    "Loved by so many, remembered by all.",
+]
+
+
+def pick(options, key, salt):
+    """Always the same choice for the same person, different people get different ones."""
+    import hashlib
+
+    return options[int(hashlib.sha256(f"{key}:{salt}".encode()).hexdigest(), 16) % len(options)]
 
 
 MONTHS_FULL = ["January", "February", "March", "April", "May", "June", "July", "August",
@@ -595,7 +620,7 @@ def short_bio(person):
         parts.append(f"Born in {place} on {born.day} {MONTHS_FULL[born.month - 1]} {born.year}.")
     elif born:
         parts.append(f"Born on {born.day} {MONTHS_FULL[born.month - 1]} {born.year}.")
-    parts.append("Loved by millions around the world.")
+    parts.append(pick(LOVED_BY, person.get("tmdb_id", person.get("name")), "loved"))
     return " ".join(parts)
 
 
@@ -667,10 +692,17 @@ def make_image(person, backdrop):
 
     # tribute + "In Loving Memory" (where "Now Trending on" normally sits; no TMDB logo)
     f60 = load_font(60)
-    for i, line in enumerate((TRIBUTE, "In Loving Memory")):
-        y = cy + i * 90
-        d.text((210 + off, y + off), line, font=f60, fill=shadow)
-        d.text((210, y), line, font=f60, fill=white)
+    tribute = os.environ.get("MEMORIAL_TRIBUTE") or pick(TRIBUTES, person.get("tmdb_id", person.get("name")), "tribute")
+    d.text((210 + off, cy + off), tribute, font=f60, fill=shadow)
+    d.text((210, cy), tribute, font=f60, fill=white)
+
+    # "IN LOVING MEMORY" as a small spaced-out heading above the name, like a memorial card
+    f46 = load_font(46)
+    x = 210
+    for ch in "IN LOVING MEMORY":
+        d.text((x + off, 322 + off), ch, font=f46, fill=shadow)
+        d.text((x, 322), ch, font=f46, fill=(235, 215, 180))
+        x += d.textlength(ch, font=f46) + 14
     if person.get("credit"):  # small photo credit, as the photo's licence requires
         f36 = load_font(36)
         d.text((210 + off, 1960 + off), person["credit"], font=f36, fill=shadow)
