@@ -145,7 +145,22 @@ class Live:
         return works[:3], back, roles[:2]
 
     def photo(self, pid):
-        """The best portrait photo of the person themselves (never a film still)."""
+        """A landscape picture TMDB has tagged with this person (best rated first); if there is none,
+        their best portrait photo instead."""
+        self.photo_note = ""
+        try:
+            tagged = self._get(f"{TMDB}/person/{pid}/tagged_images", self.auth).json().get("results", [])
+            wide = [t for t in tagged if t.get("image_type") == "backdrop" and 1.7 <= t.get("aspect_ratio", 0) <= 1.8
+                    and t.get("width", 0) >= 1920]
+            wide.sort(key=lambda t: (t.get("vote_average", 0), t.get("vote_count", 0), t.get("width", 0)), reverse=True)
+            if wide:
+                m = wide[0].get("media") or {}
+                self.photo_note = f"landscape picture tagged with them, from {m.get('title') or m.get('name') or '?'}"
+                r = self._get(f"https://image.tmdb.org/t/p/original{wide[0]['file_path']}", UA)
+                return Image.open(BytesIO(r.content)).convert("RGB")
+        except Exception as exc:
+            print(f"  (no tagged landscape pictures: {exc})")
+        self.photo_note = "portrait photo (no landscape picture tagged with them)"
         data = self._get(f"{TMDB}/person/{pid}/images", self.auth).json()
         profiles = [p for p in data.get("profiles", []) if p.get("width", 0) >= 600 and p.get("height", 0) > p.get("width", 0)]
         if not profiles:
@@ -479,7 +494,11 @@ def main():
             died = parse_date(p["died"])
             if born and died:
                 p["age"] = died.year - born.year - ((died.month, died.day) < (born.month, born.day))
-            img = make_image(p, landscape_from_portrait(photo))
+            back = photo if photo.width / photo.height >= 1.6 else landscape_from_portrait(photo)
+            img = make_image(p, back)
+            note = getattr(src, "photo_note", "")
+            if note:
+                print(f"  PICTURE {p['name']}: {note}")
         except Exception as exc:
             print(f"  BLOCKED {p['name']}: could not build the picture ({exc})")
             continue
