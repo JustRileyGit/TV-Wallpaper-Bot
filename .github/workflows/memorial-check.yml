@@ -30,7 +30,7 @@ jobs:
       issues: write
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Is this turned on?
         run: |
           ON=$(python3 memorial_state.py enabled)

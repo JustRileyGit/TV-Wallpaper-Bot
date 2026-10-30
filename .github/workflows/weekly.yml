@@ -42,7 +42,7 @@ jobs:
           DONE=$(gh run list --repo "${{ github.repository }}" --workflow "${{ github.workflow }}" --status success --created ">=$SINCE" --json databaseId,displayTitle --jq '[.[] | select(.displayTitle | test("DEBUG") | not)] | length')
           echo "Successful runs in the last 20 hours: $DONE"
           if [ "$DONE" -gt 0 ]; then echo "SKIP_ALL=true" >> "$GITHUB_ENV"; echo "A build already worked recently; nothing to do."; fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: env.SKIP_ALL != 'true'
       - uses: actions/setup-python@v5
         if: env.SKIP_ALL != 'true'
