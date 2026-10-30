@@ -25,7 +25,22 @@ jobs:
       - name: Run memorial check (dry run)
         env:
           TMDB_BEARER_TOKEN: ${{ secrets.TMDB_BEARER_TOKEN }}
-        run: python memorial.py
+        run: |
+          set -o pipefail
+          python memorial.py 2>&1 | tee result.txt
+          # Also show the result (and a small copy of any picture) in the run's notes,
+          # because GitHub's artifact storage may be full.
+          MSG=$(cat result.txt)
+          echo "::notice title=Memorial result::${MSG//$'\n'/%0A}"
+          for f in memorial/*.jpg; do
+            [ -e "$f" ] || continue
+            python -c "
+          from PIL import Image
+          import sys
+          im = Image.open(sys.argv[1]); im.thumbnail((960, 540)); im.save('small.jpg', quality=70)
+          " "$f"
+            echo "::notice title=Picture $(basename "$f")::$(base64 -w0 small.jpg)"
+          done
       - name: Save the picture(s) so you can look at them
         continue-on-error: true   # optional extra: carry on if GitHub's storage is full
         uses: actions/upload-artifact@v4
