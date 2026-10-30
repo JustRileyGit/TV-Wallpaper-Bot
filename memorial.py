@@ -235,15 +235,21 @@ class Live:
         profiles = self._get(f"{TMDB}/person/{pid}/images", self.auth).json().get("profiles", [])
         profiles = [p for p in profiles if p.get("width", 0) >= 500]
         profiles.sort(key=lambda p: (p.get("vote_average", 0), p.get("vote_count", 0)), reverse=True)
-        refs = []
-        for p in profiles[:8]:
+        refs, notes = [], []
+        for p in profiles[:14]:
             try:
                 fs = self._faces(self._download(p["file_path"], "w780"))
-            except Exception:
+            except Exception as exc:
+                notes.append(f"error {exc}")
                 continue
-            good = [f for f in fs if f["score"] >= 0.9]
-            if len(good) == 1 and len(fs) == 1:
-                refs.append(good[0]["feat"])
+            fs.sort(key=lambda f: -f["box"][2] * f["box"][3])
+            if not fs or fs[0]["score"] < 0.8:
+                notes.append(f"no clear face ({len(fs)} found)")
+            elif len(fs) > 1 and fs[1]["box"][2] * fs[1]["box"][3] > 0.25 * fs[0]["box"][2] * fs[0]["box"][3]:
+                notes.append("more than one face")
+            else:
+                refs.append(fs[0]["feat"])
+        print(f"    reference photos: {len(refs)} usable of {min(len(profiles), 14)} ({notes[:6]})")
         if len(refs) < 2:
             raise ValueError(f"only {len(refs)} clear reference photo(s) of them on TMDB, cannot confirm who is in a still")
         return refs
