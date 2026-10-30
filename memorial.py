@@ -241,6 +241,7 @@ def find_memorials(src, today):
             notes.append(f"SKIP {name} ({links} languages): not on TMDB, so no photo/page for the wallpaper")
             continue
         info = src.person(pid)
+        name = info.get("name") or name  # Wikidata's label can lag and show only the Q-number
         died = parse_date(info.get("deathday"))
         if not died:
             notes.append(f"BLOCKED {name} ({links} languages): Wikidata says died, TMDB has no death date yet")
