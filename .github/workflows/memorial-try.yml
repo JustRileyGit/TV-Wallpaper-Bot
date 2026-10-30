@@ -1,0 +1,58 @@
+name: Memorial picture test
+
+# Test only: makes a sample memorial picture for any named people (alive or not) to see how well the
+# picture search works. Pictures are labelled TEST. It posts NOTHING anywhere.
+run-name: "Memorial picture test"
+
+on:
+  workflow_dispatch:
+    inputs:
+      names:
+        description: 'People to try, as a JSON list, e.g. ["Judi Dench","Morgan Freeman"]'
+        required: true
+
+jobs:
+  try:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        name: ${{ fromJSON(inputs.names) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install requirements
+        run: pip install -r requirements.txt "opencv-python-headless==4.10.0.84"
+      - name: Get the wallpaper font
+        run: curl -fsSL -o Roboto-Light.ttf https://github.com/googlefonts/roboto/raw/main/src/hinted/Roboto-Light.ttf
+      - name: Get the face-recognition models
+        run: |
+          curl -fsSL -o yunet.onnx https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
+          curl -fsSL -o sface.onnx https://github.com/opencv/opencv_zoo/raw/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx
+      - name: Try this person
+        env:
+          TMDB_BEARER_TOKEN: ${{ secrets.TMDB_BEARER_TOKEN }}
+          WHO: ${{ matrix.name }}
+        run: |
+          python memorial.py --try "$WHO" 2>&1 | tee result.txt || true
+          MSG=$(cat result.txt)
+          echo "::notice title=Try result::${MSG//$'\n'/%0A}"
+          python - <<'PY'
+          import base64, glob, io, os
+          from PIL import Image
+          for f in sorted(glob.glob("memorial/try_*.jpg"))[:1]:
+              im = Image.open(f).convert("RGB")
+              for w in (800, 640, 480, 360):
+                  buf = io.BytesIO(); im.resize((w, w * 9 // 16)).save(buf, "JPEG", quality=50)
+                  b64 = base64.b64encode(buf.getvalue()).decode()
+                  if len(b64) <= 3 * 3800:
+                      break
+              parts = [b64[i:i + 3800] for i in range(0, len(b64), 3800)]
+              for i, part in enumerate(parts, 1):
+                  print(f"::notice title=Picture part {i} of {len(parts)}::{part}")
+          PY

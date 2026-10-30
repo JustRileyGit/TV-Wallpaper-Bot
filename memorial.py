@@ -321,7 +321,7 @@ class Live:
             cx = x + fw / 2
             if not 0.08 <= fw <= 0.40:
                 why = "face too small or too big"
-            elif not 0.38 <= cx <= 0.92:
+            elif not 0.45 <= cx <= 0.92:
                 why = "face not on the right side"
             elif y < 0.02 or y + fh > 0.80:
                 why = "face too near the top or bottom"
@@ -627,7 +627,13 @@ def make_image(person, backdrop):
     """Same canvas, backdrop position, text positions and fonts as the weekly colour wallpapers."""
     style = load_house_style()
     img = style["generate_background_fast"](backdrop, target_width=3000)
+    # a soft dark wash on the left so the writing stays easy to read whatever the picture is
+    arr = np.array(img).astype(np.float32)
+    ramp = np.clip(1 - np.arange(arr.shape[1]) / 2300, 0, 1) ** 1.5 * 0.55
+    img = Image.fromarray((arr * (1 - ramp)[None, :, None]).clip(0, 255).astype(np.uint8))
     d = ImageDraw.Draw(img)
+    if person.get("test"):
+        d.text((210, 150), "TEST PICTURE - not a real memorial", font=load_font(50), fill=(255, 120, 120))
     shadow, white, off = "black", "white", 2
 
     # name (where the title/logo normally goes), shrunk if very long
@@ -694,9 +700,45 @@ def who(src, name):
               f"born {info.get('birthday')}, died {info.get('deathday')}; {wd or 'no Wikidata id'}")
 
 
+CUSTOM_DIR = "memorial_custom"
+
+
+def custom_image(pid):
+    """A picture Riley uploaded himself, memorial_custom/<tmdb id>.jpg (or .jpeg/.png/.webp). Trusted as is."""
+    for ext in ("jpg", "jpeg", "png", "webp"):
+        path = os.path.join(CUSTOM_DIR, f"{pid}.{ext}")
+        if os.path.exists(path):
+            return Image.open(path).convert("RGB")
+    return None
+
+
+def try_people(src, names):
+    """Test mode: make a sample picture for any named people (alive or not) to see how the picture search does.
+    The pictures are labelled TEST and nothing else happens."""
+    os.makedirs(OUT, exist_ok=True)
+    for name in [n.strip() for n in names.split(",") if n.strip()]:
+        res = src.search(name)
+        if not res:
+            print(f"TRY {name}: not found on TMDB")
+            continue
+        info = src.person(res[0]["id"])
+        p = {"tmdb_id": res[0]["id"], "name": info.get("name") or name, "born": info.get("birthday") or "",
+             "died": str(datetime.now(timezone.utc).date()), "place": info.get("place_of_birth") or "", "test": True}
+        try:
+            photo = src.photo(p["tmdb_id"])
+            img = make_image(p, photo)
+            img.save(os.path.join(OUT, f"try_{p['tmdb_id']}.jpg"), quality=90)
+            print(f"TRY {p['name']}: PICTURE FOUND, {src.photo_note}")
+        except Exception as exc:
+            print(f"TRY {p['name']}: NO PICTURE ({exc})")
+
+
 def main():
     if "--who" in sys.argv:
         who(Live(), sys.argv[sys.argv.index("--who") + 1])
+        return
+    if "--try" in sys.argv:
+        try_people(Live(), sys.argv[sys.argv.index("--try") + 1])
         return
     mock = None
     if "--mock" in sys.argv:
@@ -714,10 +756,15 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     for f in os.listdir(OUT):
         os.remove(os.path.join(OUT, f))
-    items = []
+    items, failures = [], []
     for p in found:
         try:
-            photo = src.photo(p["tmdb_id"], p.get("wikidata_id"))
+            photo = custom_image(p["tmdb_id"])
+            if photo is not None:
+                src.photo_kind = "landscape" if photo.width / photo.height >= 1.6 else "portrait"
+                src.photo_note, src.photo_credit = "picture supplied by Riley (memorial_custom folder)", ""
+            else:
+                photo = src.photo(p["tmdb_id"], p.get("wikidata_id"))
             born = parse_date(p.get("born"))
             died = parse_date(p["died"])
             if born and died:
@@ -729,7 +776,9 @@ def main():
             if note:
                 print(f"  PICTURE {p['name']}: {note}")
         except Exception as exc:
-            print(f"  BLOCKED {p['name']}: could not build the picture ({exc})")
+            print(f"  NEEDS PICTURE {p['name']}: no good picture found ({exc})")
+            failures.append({"name": p["name"], "tmdb_id": p["tmdb_id"], "died": p["died"],
+                             "file": f"{CUSTOM_DIR}/{p['tmdb_id']}.jpg", "reason": str(exc)[:400]})
             continue
         fname = f"memorial_{p['tmdb_id']}.jpg"
         img.save(os.path.join(OUT, fname), quality=90)
@@ -740,7 +789,9 @@ def main():
         )
     with open(os.path.join(OUT, "memorial.json"), "w", encoding="utf-8") as f:
         json.dump({"generated": str(today), "items": items}, f, indent=2, ensure_ascii=False)
-    print(f"Memorials made: {len(items)}")
+    with open(os.path.join(OUT, "needs_picture.json"), "w", encoding="utf-8") as f:
+        json.dump(failures, f, indent=2, ensure_ascii=False)
+    print(f"Memorials made: {len(items)}; need a picture from Riley: {len(failures)}")
 
 
 if __name__ == "__main__":
