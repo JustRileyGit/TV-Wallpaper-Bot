@@ -568,7 +568,6 @@ def load_font(size):
 TRIBUTES = [
     "You will be missed, and always remembered.",
     "Forever remembered, and dearly missed.",
-    "Rest in peace. You will be in our hearts always.",
 ]
 LOVED_BY = [
     "Loved by millions around the world.",
