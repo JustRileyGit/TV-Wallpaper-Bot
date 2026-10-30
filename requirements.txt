@@ -2,4 +2,4 @@ pillow==11.3.0
 plexapi==4.15.12
 requests==2.32.5
 python-dotenv==1.1.1
-numpy>=1.26.0,<2.0.0
+numpy>=2.5.4,<3.0.0
