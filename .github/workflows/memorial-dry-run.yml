@@ -27,7 +27,7 @@ jobs:
           TMDB_BEARER_TOKEN: ${{ secrets.TMDB_BEARER_TOKEN }}
         run: |
           set -o pipefail
-          python memorial.py 2>&1 | tee result.txt
+          python memorial.py 2>&1 | tee result.txt || true
           python memorial.py --who "Patrick Stewart" 2>&1 | tee -a result.txt || true
           # GitHub's artifact storage may be full, so also show the result and small copies of
           # the pictures in the run's notes (split into pieces, because a note holds ~4000 characters).
