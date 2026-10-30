@@ -144,34 +144,56 @@ class Live:
         back = next((c["backdrop_path"] for c in rows if c.get("backdrop_path")), None)
         return works[:3], back, roles[:2]
 
+    def _download(self, path):
+        r = self._get(f"https://image.tmdb.org/t/p/original{path}", UA)
+        return Image.open(BytesIO(r.content)).convert("RGB")
+
     def photo(self, pid):
-        """A landscape picture TMDB has tagged with this person (best rated first); if there is none,
-        their best portrait photo instead."""
-        self.photo_note = ""
+        """Pick a good picture of the person, or refuse. Candidates, best first: landscape pictures TMDB
+        has tagged with them, then their portrait photos. Each must pass check_photo(); the first that
+        does is used. If none pass, raise, and no memorial is made."""
+        self.photo_kind, self.photo_note = "portrait", ""
+        tried = []
+        cands = []
         try:
             tagged = self._get(f"{TMDB}/person/{pid}/tagged_images", self.auth).json().get("results", [])
-            wide = [t for t in tagged if t.get("image_type") == "backdrop" and 1.7 <= t.get("aspect_ratio", 0) <= 1.8
-                    and t.get("width", 0) >= 1920]
+            wide = [t for t in tagged if t.get("image_type") == "backdrop" and t.get("aspect_ratio", 0) >= 1.5
+                    and t.get("width", 0) >= 1600]
             wide.sort(key=lambda t: (t.get("vote_average", 0), t.get("vote_count", 0), t.get("width", 0)), reverse=True)
-            if wide:
-                m = wide[0].get("media") or {}
-                self.photo_note = f"landscape picture tagged with them, from {m.get('title') or m.get('name') or '?'}"
-                r = self._get(f"https://image.tmdb.org/t/p/original{wide[0]['file_path']}", UA)
-                return Image.open(BytesIO(r.content)).convert("RGB")
+            for t in wide[:6]:
+                m = t.get("media") or {}
+                cands.append(("landscape", t["file_path"], f"still from {m.get('title') or m.get('name') or '?'}"))
         except Exception as exc:
-            print(f"  (no tagged landscape pictures: {exc})")
-        self.photo_note = "portrait photo (no landscape picture tagged with them)"
-        data = self._get(f"{TMDB}/person/{pid}/images", self.auth).json()
-        profiles = [p for p in data.get("profiles", []) if p.get("width", 0) >= 600 and p.get("height", 0) > p.get("width", 0)]
-        if not profiles:
-            raise ValueError("TMDB has no good portrait photo of them")
+            tried.append(f"tagged pictures unavailable ({exc})")
+        profiles = self._get(f"{TMDB}/person/{pid}/images", self.auth).json().get("profiles", [])
+        profiles = [p for p in profiles if p.get("width", 0) >= 700 and p.get("height", 0) > p.get("width", 0)]
         profiles.sort(key=lambda p: (p.get("vote_average", 0), p.get("vote_count", 0), p.get("width", 0)), reverse=True)
-        r = self._get(f"https://image.tmdb.org/t/p/original{profiles[0]['file_path']}", UA)
-        return Image.open(BytesIO(r.content)).convert("RGB")
+        for p in profiles[:8]:
+            cands.append(("portrait", p["file_path"], "portrait photo"))
+        for kind, path, label in cands:
+            try:
+                img = self._download(path)
+                ok, why, face = check_photo(img, kind == "landscape")
+            except Exception as exc:
+                tried.append(f"{label} {path}: error {exc}")
+                continue
+            if not ok:
+                tried.append(f"{label} {path}: rejected, {why}")
+                continue
+            self.photo_kind = kind
+            self.photo_note = f"{label} {path} ({why})"
+            if kind == "landscape":
+                img = crop_16_9(img, face)
+            for t in tried:
+                print(f"    (earlier candidate) {t}")
+            return img
+        raise ValueError("no photo passed the checks: " + "; ".join(tried[:6]))
 
 
 class Mock:
     """Made-up data from a JSON file, so the logic can be tested without the internet."""
+
+    photo_kind, photo_note = "portrait", ""
 
     def __init__(self, path):
         with open(path, encoding="utf-8") as f:
@@ -227,6 +249,57 @@ class Mock:
         d.ellipse((300, 250, 700, 650), fill=(200, 170, 150))
         d.rectangle((250, 650, 750, 1500), fill=(60, 60, 80))
         return im.filter(ImageFilter.GaussianBlur(2))
+
+
+# ---------------------------------------------------------------- choosing a good photo
+def check_photo(img, landscape):
+    """Is this a good picture for a tribute? Needs exactly one clear, sharp face of a sensible size,
+    not cut off, and (for landscape) on the right half so the text on the left never covers it.
+    Returns (ok, reason, face) where face = (x, y, w, h) as fractions of the picture."""
+    import cv2
+
+    full = np.array(img.convert("L"))
+    h, w = full.shape
+    k = min(1.0, 1000 / max(w, h))
+    gray = cv2.resize(full, (int(w * k), int(h * k)), interpolation=cv2.INTER_AREA) if k < 1 else full
+    sh, sw = gray.shape
+    casc = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_alt2.xml")
+    faces = casc.detectMultiScale(gray, 1.1, 6, minSize=(int(sw * 0.05), int(sw * 0.05)))
+    if len(faces) != 1:
+        return False, f"{len(faces)} faces found (needs exactly 1)", None
+    x, y, fw, fh = [int(v) for v in faces[0]]
+    fr, cx, cy = fw / sw, (x + fw / 2) / sw, (y + fh / 2) / sh
+    face = (x / sw, y / sh, fw / sw, fh / sh)
+    X, Y, FW, FH = [int(v / k) for v in (x, y, fw, fh)]  # the same face, at full resolution
+    crop = cv2.resize(full[Y:Y + FH, X:X + FW], (160, 160), interpolation=cv2.INTER_AREA)
+    sharp = float(cv2.Laplacian(crop, cv2.CV_64F).var())
+    if sharp < 40:
+        return False, f"face too blurry (sharpness {sharp:.0f}, needs 40+)", face
+    if landscape:
+        if not 0.06 <= fr <= 0.45:
+            return False, f"face size {fr:.0%} of width is not in 6-45%", face
+        if not 0.45 <= cx <= 0.92:
+            return False, f"face is at {cx:.0%} across, needs to be 45-92% (right side)", face
+    else:
+        if not 0.18 <= fr <= 0.7:
+            return False, f"face size {fr:.0%} of width is not in 18-70%", face
+        shown = (y + fh) / sh * (880 * sh / sw)  # how far down the frame the chin lands (frame is 1080 high)
+        if shown > 960:
+            return False, "chin would be cut off by the bottom of the frame", face
+    return True, f"face {fr:.0%} wide, sharpness {sharp:.0f}", face
+
+
+def crop_16_9(img, face):
+    """Crop a landscape picture to exactly 16:9, keeping the face where it is as far as possible."""
+    w, h = img.size
+    fx, fy = (face[0] + face[2] / 2) * w, (face[1] + face[3] / 2) * h
+    if w / h > 16 / 9:
+        cw = int(h * 16 / 9)
+        left = int(max(0, min(fx - cw * 0.65, w - cw)))
+        return img.crop((left, 0, left + cw, h))
+    ch = int(w * 9 / 16)
+    top = int(max(0, min(fy - ch * 0.4, h - ch)))
+    return img.crop((0, top, w, top + ch))
 
 
 # ---------------------------------------------------------------- the decision
@@ -494,7 +567,7 @@ def main():
             died = parse_date(p["died"])
             if born and died:
                 p["age"] = died.year - born.year - ((died.month, died.day) < (born.month, born.day))
-            back = photo if photo.width / photo.height >= 1.6 else landscape_from_portrait(photo)
+            back = photo if getattr(src, "photo_kind", "portrait") == "landscape" else landscape_from_portrait(photo)
             img = make_image(p, back)
             note = getattr(src, "photo_note", "")
             if note:

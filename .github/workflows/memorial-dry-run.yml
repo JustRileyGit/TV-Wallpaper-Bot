@@ -19,7 +19,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install requirements
-        run: pip install -r requirements.txt
+        run: pip install -r requirements.txt "opencv-python-headless==4.10.0.84"
       - name: Get the wallpaper font
         run: curl -fsSL -o Roboto-Light.ttf https://github.com/googlefonts/roboto/raw/main/src/hinted/Roboto-Light.ttf
       - name: Run memorial check (dry run)
