@@ -759,6 +759,8 @@ def main():
     items, failures = [], []
     for p in found:
         try:
+            if os.environ.get("MEMORIAL_PRETEND_FAIL") == "1":
+                raise ValueError("PRETEND FAILURE: this is only a test of the alert, nothing is actually wrong")
             photo = custom_image(p["tmdb_id"])
             if photo is not None:
                 src.photo_kind = "landscape" if photo.width / photo.height >= 1.6 else "portrait"
@@ -778,7 +780,8 @@ def main():
         except Exception as exc:
             print(f"  NEEDS PICTURE {p['name']}: no good picture found ({exc})")
             failures.append({"name": p["name"], "tmdb_id": p["tmdb_id"], "died": p["died"],
-                             "file": f"{CUSTOM_DIR}/{p['tmdb_id']}.jpg", "reason": str(exc)[:400]})
+                             "file": f"{CUSTOM_DIR}/{p['tmdb_id']}.jpg", "reason": str(exc)[:400],
+                             "test": os.environ.get("MEMORIAL_PRETEND_FAIL") == "1"})
             continue
         fname = f"memorial_{p['tmdb_id']}.jpg"
         img.save(os.path.join(OUT, fname), quality=90)

@@ -15,7 +15,7 @@ jobs:
   try:
     runs-on: ubuntu-24.04
     permissions:
-      contents: read
+      contents: write
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -55,4 +55,33 @@ jobs:
               parts = [b64[i:i + 3800] for i in range(0, len(b64), 3800)]
               for i, part in enumerate(parts, 1):
                   print(f"::notice title=Picture part {i} of {len(parts)}::{part}")
+          PY
+      - name: Save full-size pictures on a temporary preview branch
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import base64, glob, json, os, subprocess, time
+          repo = os.environ["GITHUB_REPOSITORY"]
+          def gh(*a, inp=None):
+              return subprocess.run(["gh", "api", *a], input=inp, capture_output=True, text=True)
+          files = glob.glob("memorial/*.jpg")
+          if files:
+              sha = gh(f"repos/{repo}/git/ref/heads/main", "--jq", ".object.sha").stdout.strip()
+              gh("-X", "POST", f"repos/{repo}/git/refs", "-f", "ref=refs/heads/memorial-previews", "-f", f"sha={sha}")
+              who = {"name": "JustRileyGit", "email": "316824196+JustRileyGit@users.noreply.github.com"}
+              for f in files:
+                  name = os.path.basename(f)
+                  body = {"message": "Preview picture", "content": base64.b64encode(open(f, "rb").read()).decode(),
+                          "branch": "memorial-previews", "committer": who, "author": who}
+                  for attempt in range(8):
+                      old = gh(f"repos/{repo}/contents/previews/{name}?ref=memorial-previews", "--jq", ".sha")
+                      if old.returncode == 0 and old.stdout.strip():
+                          body["sha"] = old.stdout.strip()
+                      r = gh("-X", "PUT", f"repos/{repo}/contents/previews/{name}", "--input", "-", inp=json.dumps(body))
+                      if r.returncode == 0:
+                          print("saved", name)
+                          break
+                      time.sleep(2 + attempt)
           PY

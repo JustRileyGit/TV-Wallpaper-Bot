@@ -6,12 +6,17 @@ run-name: "Memorial dry run"
 
 on:
   workflow_dispatch:
+    inputs:
+      pretend_failure:
+        description: 'Pretend no picture can be found (tests the alert)'
+        type: boolean
+        default: false
 
 jobs:
   check:
     runs-on: ubuntu-24.04
     permissions:
-      contents: read
+      contents: write
       issues: write
     timeout-minutes: 15
     steps:
@@ -31,6 +36,7 @@ jobs:
       - name: Run memorial check (dry run)
         env:
           TMDB_BEARER_TOKEN: ${{ secrets.TMDB_BEARER_TOKEN }}
+          MEMORIAL_PRETEND_FAIL: ${{ inputs.pretend_failure && '1' || '0' }}
         run: |
           set -o pipefail
           python memorial.py 2>&1 | tee result.txt || true
@@ -65,6 +71,35 @@ jobs:
           name: memorial-preview
           path: memorial/
           retention-days: 2
+      - name: Save full-size pictures on a temporary preview branch
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import base64, glob, json, os, subprocess, time
+          repo = os.environ["GITHUB_REPOSITORY"]
+          def gh(*a, inp=None):
+              return subprocess.run(["gh", "api", *a], input=inp, capture_output=True, text=True)
+          files = glob.glob("memorial/*.jpg")
+          if files:
+              sha = gh(f"repos/{repo}/git/ref/heads/main", "--jq", ".object.sha").stdout.strip()
+              gh("-X", "POST", f"repos/{repo}/git/refs", "-f", "ref=refs/heads/memorial-previews", "-f", f"sha={sha}")
+              who = {"name": "JustRileyGit", "email": "316824196+JustRileyGit@users.noreply.github.com"}
+              for f in files:
+                  name = os.path.basename(f)
+                  body = {"message": "Preview picture", "content": base64.b64encode(open(f, "rb").read()).decode(),
+                          "branch": "memorial-previews", "committer": who, "author": who}
+                  for attempt in range(8):
+                      old = gh(f"repos/{repo}/contents/previews/{name}?ref=memorial-previews", "--jq", ".sha")
+                      if old.returncode == 0 and old.stdout.strip():
+                          body["sha"] = old.stdout.strip()
+                      r = gh("-X", "PUT", f"repos/{repo}/contents/previews/{name}", "--input", "-", inp=json.dumps(body))
+                      if r.returncode == 0:
+                          print("saved", name)
+                          break
+                      time.sleep(2 + attempt)
+          PY
       - name: Tell Riley if a picture is needed
         if: always()
         env:
@@ -77,12 +112,12 @@ jobs:
           except Exception:
               need = []
           for n in need:
-              title = f"Memorial picture needed: {n['name']}"
+              title = ("[TEST] " if n.get("test") else "") + f"Memorial picture needed: {n['name']}"
               have = subprocess.run(["gh", "issue", "list", "--state", "open", "--search", f'"{title}" in:title',
                                      "--json", "title", "--jq", ".[].title"], capture_output=True, text=True).stdout
               if title in have:
                   continue
-              body = (f"{n['name']} died on {n['died']} and the memorial check confirmed it, but no good picture was found "
+              body = (("**THIS IS ONLY A TEST of the alert. Nothing is wrong. You can close this.**\n\n" if n.get("test") else "") + f"{n['name']} died on {n['died']} and the memorial check confirmed it, but no good picture was found "
                       f"automatically, so no memorial has been made.\n\n"
                       f"**To supply your own picture:** in this repository, open the folder `memorial_custom` "
                       f"(create it if it is not there), choose Add file > Upload files, and upload a landscape picture "
