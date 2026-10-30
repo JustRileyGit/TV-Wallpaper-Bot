@@ -9,7 +9,7 @@
     "clean": "rm -rf dist/"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.14",
+    "@biomejs/biome": "2.6.3",
     "@devvit/web": "^0.15.1",
     "@types/node": "24.19.0",
     "devvit": "0.15.1",
