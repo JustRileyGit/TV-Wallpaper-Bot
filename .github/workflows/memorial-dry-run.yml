@@ -28,19 +28,30 @@ jobs:
         run: |
           set -o pipefail
           python memorial.py 2>&1 | tee result.txt
-          # Also show the result (and a small copy of any picture) in the run's notes,
-          # because GitHub's artifact storage may be full.
+          python memorial.py --who "Patrick Stewart" 2>&1 | tee -a result.txt || true
+          # GitHub's artifact storage may be full, so also show the result and small copies of
+          # the pictures in the run's notes (split into pieces, because a note holds ~4000 characters).
           MSG=$(cat result.txt)
           echo "::notice title=Memorial result::${MSG//$'\n'/%0A}"
-          for f in memorial/*.jpg; do
-            [ -e "$f" ] || continue
-            python -c "
+          python - <<'PY'
+          import base64, glob, io, os
           from PIL import Image
-          import sys
-          im = Image.open(sys.argv[1]); im.thumbnail((960, 540)); im.save('small.jpg', quality=70)
-          " "$f"
-            echo "::notice title=Picture $(basename "$f")::$(base64 -w0 small.jpg)"
-          done
+          n = 0
+          for f in sorted(glob.glob("memorial/*.jpg"))[:2]:
+              im = Image.open(f).convert("RGB")
+              data = None
+              for w in (800, 640, 480, 360):
+                  small = im.resize((w, w * 9 // 16))
+                  buf = io.BytesIO(); small.save(buf, "JPEG", quality=50)
+                  b64 = base64.b64encode(buf.getvalue()).decode()
+                  if len(b64) <= 4 * 3800:
+                      data = b64; break
+              if not data:
+                  continue
+              parts = [data[i:i + 3800] for i in range(0, len(data), 3800)]
+              for i, part in enumerate(parts, 1):
+                  print(f"::notice title=Picture {os.path.basename(f)} part {i} of {len(parts)}::{part}")
+          PY
       - name: Save the picture(s) so you can look at them
         continue-on-error: true   # optional extra: carry on if GitHub's storage is full
         uses: actions/upload-artifact@v4

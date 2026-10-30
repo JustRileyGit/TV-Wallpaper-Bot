@@ -66,6 +66,9 @@ class Live:
     def external_ids(self, pid):
         return self._get(f"{TMDB}/person/{pid}/external_ids", self.auth).json()
 
+    def search(self, name):
+        return self._get(f"{TMDB}/search/person", self.auth, {"query": name, "language": "en-GB"}).json()["results"]
+
     def wikidata(self, qid):
         r = self._get(f"https://www.wikidata.org/wiki/Special:EntityData/{qid}.json", UA)
         return r.json()["entities"][qid]
@@ -318,7 +321,27 @@ def make_image(person, backdrop):
     return img.convert("RGB")
 
 
+def who(src, name):
+    """Diagnostic: show what TMDB and Wikidata currently say about one named person."""
+    print(f"LOOKUP {name}")
+    for r in src.search(name)[:3]:
+        info = src.person(r["id"])
+        qid = src.external_ids(r["id"]).get("wikidata_id")
+        wd = ""
+        if qid:
+            try:
+                ent = src.wikidata(qid)
+                wd = f"Wikidata {qid}: born {wd_date(ent, 'P569')}, died {wd_date(ent, 'P570')}"
+            except Exception as exc:
+                wd = f"Wikidata {qid}: unreadable ({exc})"
+        print(f"  TMDB id {r['id']} {info.get('name')}: popularity {r.get('popularity')}, "
+              f"born {info.get('birthday')}, died {info.get('deathday')}; {wd or 'no Wikidata id'}")
+
+
 def main():
+    if "--who" in sys.argv:
+        who(Live(), sys.argv[sys.argv.index("--who") + 1])
+        return
     mock = None
     if "--mock" in sys.argv:
         mock = sys.argv[sys.argv.index("--mock") + 1]
