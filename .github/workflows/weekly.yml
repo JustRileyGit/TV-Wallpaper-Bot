@@ -75,14 +75,14 @@ jobs:
           python make_wallpapers.py "$STYLE"
       - name: Upload samples (debug only)
         if: env.STYLE_USED == 'debug' && env.SKIP_ALL != 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: debug-samples
           path: debug/
       - name: Save full-size images for download
         if: env.STYLE_USED != 'debug' && env.SKIP_ALL != 'true'
         continue-on-error: true   # an optional extra: if GitHub's storage is full, carry on to Reddit anyway
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: full-size-backdrops
           path: site/*.jpg

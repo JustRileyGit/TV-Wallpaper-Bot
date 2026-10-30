@@ -66,7 +66,7 @@ jobs:
           PY
       - name: Save the picture(s) so you can look at them
         continue-on-error: true   # optional extra: carry on if GitHub's storage is full
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: memorial-preview
           path: memorial/
