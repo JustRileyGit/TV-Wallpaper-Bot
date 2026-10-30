@@ -22,6 +22,11 @@ jobs:
         run: pip install -r requirements.txt "opencv-python-headless==4.10.0.84"
       - name: Get the wallpaper font
         run: curl -fsSL -o Roboto-Light.ttf https://github.com/googlefonts/roboto/raw/main/src/hinted/Roboto-Light.ttf
+      - name: Get the face-recognition models
+        run: |
+          curl -fsSL -o yunet.onnx https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
+          curl -fsSL -o sface.onnx https://github.com/opencv/opencv_zoo/raw/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx
+          ls -la yunet.onnx sface.onnx
       - name: Run memorial check (dry run)
         env:
           TMDB_BEARER_TOKEN: ${{ secrets.TMDB_BEARER_TOKEN }}

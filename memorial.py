@@ -191,59 +191,146 @@ class Live:
         print(f"    Commons category '{cat}' (+{len(cats) - 1} sub-categories): {stats}; licences seen on big landscape files: {lic_seen}")
         return [("landscape", u, lab, cr) for _, u, lab, cr in rows[:10]]
 
-    def _download(self, path):
-        r = self._get(f"https://image.tmdb.org/t/p/original{path}", UA)
+    def _download(self, path, size="original"):
+        r = self._get(f"https://image.tmdb.org/t/p/{size}{path}", UA)
         return Image.open(BytesIO(r.content)).convert("RGB")
 
-    def photo(self, pid, qid=None):
-        """Pick a good picture of the person, or refuse. Candidates, best first: landscape pictures TMDB
-        has tagged with them, then their portrait photos. Each must pass check_photo(); the first that
-        does is used. If none pass, raise, and no memorial is made."""
-        self.photo_kind, self.photo_note, self.photo_credit = "portrait", "", ""
-        tried = []
-        cands = []
-        try:
-            tagged = self._get(f"{TMDB}/person/{pid}/tagged_images", self.auth).json().get("results", [])
-            wide = [t for t in tagged if t.get("image_type") == "backdrop" and t.get("aspect_ratio", 0) >= 1.5
-                    and t.get("width", 0) >= 1600]
-            wide.sort(key=lambda t: (t.get("vote_average", 0), t.get("vote_count", 0), t.get("width", 0)), reverse=True)
-            for t in wide[:6]:
-                m = t.get("media") or {}
-                cands.append(("landscape", t["file_path"], f"still from {m.get('title') or m.get('name') or '?'}"))
-        except Exception as exc:
-            tried.append(f"tagged pictures unavailable ({exc})")
-        # Commons is OFF by default: a face check cannot tell a real photo of the person from a museum
-        # mannequin or a lookalike, so it is only used if MEMORIAL_USE_COMMONS=1 is set on purpose.
-        if qid and os.environ.get("MEMORIAL_USE_COMMONS") == "1":
-            try:
-                cands += self.commons_candidates(qid)
-            except Exception as exc:
-                tried.append(f"Wikimedia Commons unavailable ({exc})")
+    # ---- face tools (OpenCV's YuNet finds faces, SFace tells people apart; model files are fetched by the workflow)
+    def _faces(self, img):
+        """All clear faces in a picture: [{"box": (x, y, w, h) as fractions, "score", "feat"}]."""
+        import cv2
+
+        if not hasattr(self, "_fd"):
+            for f in ("yunet.onnx", "sface.onnx"):
+                if not os.path.exists(os.path.join(HERE, f)) and not os.path.exists(f):
+                    raise RuntimeError(f"face model {f} is missing")
+            p = lambda f: os.path.join(HERE, f) if os.path.exists(os.path.join(HERE, f)) else f
+            self._fd = cv2.FaceDetectorYN.create(p("yunet.onnx"), "", (320, 320), 0.6, 0.3, 20)
+            self._fr = cv2.FaceRecognizerSF.create(p("sface.onnx"), "")
+        a = np.array(img.convert("RGB"))[:, :, ::-1].copy()
+        h, w = a.shape[:2]
+        k = min(1.0, 1280 / max(w, h))
+        if k < 1:
+            a = cv2.resize(a, (int(w * k), int(h * k)), interpolation=cv2.INTER_AREA)
+        h, w = a.shape[:2]
+        self._fd.setInputSize((w, h))
+        _, rows = self._fd.detect(a)
+        out = []
+        for r in (rows if rows is not None else []):
+            x, y, fw, fh = [float(v) for v in r[:4]]
+            ix, iy, iw, ih = max(0, int(x)), max(0, int(y)), int(fw), int(fh)
+            crop = cv2.cvtColor(a[iy:iy + ih, ix:ix + iw], cv2.COLOR_BGR2GRAY) if iw > 8 and ih > 8 else None
+            sharp = float(cv2.Laplacian(cv2.resize(crop, (96, 96), interpolation=cv2.INTER_AREA), cv2.CV_64F).var()) if crop is not None else 0.0
+            feat = self._fr.feature(self._fr.alignCrop(a, r))
+            out.append({"box": (x / w, y / h, fw / w, fh / h), "score": float(r[-1]), "feat": feat, "sharp": sharp})
+        return out
+
+    def _same(self, feat, refs):
+        import cv2
+
+        return max(float(self._fr.match(feat, r, cv2.FaceRecognizerSF_FR_COSINE)) for r in refs)
+
+    def _reference_faces(self, pid):
+        """What this person looks like, from their own TMDB profile photos (needs at least 2 clear ones)."""
         profiles = self._get(f"{TMDB}/person/{pid}/images", self.auth).json().get("profiles", [])
-        profiles = [p for p in profiles if p.get("width", 0) >= 700 and p.get("height", 0) > p.get("width", 0)]
-        profiles.sort(key=lambda p: (p.get("vote_average", 0), p.get("vote_count", 0), p.get("width", 0)), reverse=True)
+        profiles = [p for p in profiles if p.get("width", 0) >= 500]
+        profiles.sort(key=lambda p: (p.get("vote_average", 0), p.get("vote_count", 0)), reverse=True)
+        refs = []
         for p in profiles[:8]:
-            cands.append(("portrait", p["file_path"], "portrait photo"))
-        for kind, path, label, *extra in cands:
             try:
-                img = self._download(path) if not path.startswith("http") else Image.open(
-                    BytesIO(self._get(path, UA).content)).convert("RGB")
-                ok, why, face = check_photo(img, kind == "landscape")
+                fs = self._faces(self._download(p["file_path"], "w780"))
+            except Exception:
+                continue
+            good = [f for f in fs if f["score"] >= 0.9]
+            if len(good) == 1 and len(fs) == 1:
+                refs.append(good[0]["feat"])
+        if len(refs) < 2:
+            raise ValueError(f"only {len(refs)} clear reference photo(s) of them on TMDB, cannot confirm who is in a still")
+        return refs
+
+    def _stills(self, pid):
+        """Landscape stills (no text on them) from their work, newest work first: [(path, label)]."""
+        data = self._get(f"{TMDB}/person/{pid}/combined_credits", self.auth, {"language": "en-GB"}).json()
+        skip_genres = {10766, 10764, 10767, 10763}  # soap, reality, talk, news
+        rows = []
+        for c in data.get("cast", []):
+            if skip_genres & set(c.get("genre_ids", [])) or "self" in (c.get("character") or "").lower():
+                continue
+            if not (c.get("release_date") or c.get("first_air_date")):
+                continue
+            rows.append(c)
+        rows.sort(key=lambda c: c.get("release_date") or c.get("first_air_date"), reverse=True)
+        seen, out = set(), []
+        for c in rows:
+            key = (c["media_type"], c["id"])
+            if key in seen:
+                continue
+            seen.add(key)
+            if len(seen) > 30:
+                break
+            try:
+                imgs = self._get(f"{TMDB}/{c['media_type']}/{c['id']}/images", self.auth,
+                                 {"include_image_language": "null"}).json().get("backdrops", [])
+            except Exception:
+                continue
+            imgs = [i for i in imgs if i.get("iso_639_1") in (None, "") and i.get("width", 0) >= 1920
+                    and 1.7 <= i.get("aspect_ratio", 0) <= 1.8]
+            imgs.sort(key=lambda i: (i.get("vote_average", 0), i.get("vote_count", 0)), reverse=True)
+            title = c.get("title") or c.get("name")
+            yr = (c.get("release_date") or c.get("first_air_date"))[:4]
+            for i in imgs[:6]:
+                out.append((i["file_path"], f"{title} ({yr})"))
+        return out
+
+    def photo(self, pid, qid=None):
+        """Find a landscape still where this person is alone and clearly recognisable, or refuse.
+        Looks through their work newest to oldest. A still is used only if: exactly one face, big and sharp
+        enough, on the right-hand side (text sits on the left), and that face matches the person's own
+        TMDB profile photos. If nothing passes, raise, and no memorial is made."""
+        self.photo_kind, self.photo_note, self.photo_credit = "landscape", "", ""
+        refs = self._reference_faces(pid)
+        cands = []
+        try:  # pictures TMDB itself has tagged with this person come first
+            for t in self._get(f"{TMDB}/person/{pid}/tagged_images", self.auth).json().get("results", []):
+                if t.get("image_type") == "backdrop" and 1.7 <= t.get("aspect_ratio", 0) <= 1.8 and t.get("width", 0) >= 1920:
+                    m = t.get("media") or {}
+                    cands.append((t["file_path"], f"tagged picture from {m.get('title') or m.get('name') or '?'}"))
+        except Exception:
+            pass
+        cands += self._stills(pid)
+        print(f"    {len(refs)} reference photos, {len(cands)} candidate stills to look through")
+        tally = {}
+        for path, label in cands[:90]:
+            try:
+                fs = self._faces(self._download(path, "w1280"))
             except Exception as exc:
-                tried.append(f"{label} {path}: error {exc}")
+                tally["error"] = tally.get("error", 0) + 1
                 continue
-            if not ok:
-                tried.append(f"{label} {path}: rejected, {why}")
+            real = [f for f in fs if f["score"] >= 0.6]
+            if len(real) != 1 or real[0]["score"] < 0.9:
+                tally["not exactly one face"] = tally.get("not exactly one face", 0) + 1
                 continue
-            self.photo_kind = kind
-            self.photo_credit = extra[0] if extra else ""
-            self.photo_note = f"{label} {path} ({why})"
-            if kind == "landscape":
-                img = crop_16_9(img, face)
-            for t in tried:
-                print(f"    (earlier candidate) {t}")
-            return img
-        raise ValueError("no photo passed the checks: " + "; ".join(tried[:6]))
+            f = real[0]
+            x, y, fw, fh = f["box"]
+            cx = x + fw / 2
+            if not 0.08 <= fw <= 0.40:
+                why = "face too small or too big"
+            elif not 0.38 <= cx <= 0.92:
+                why = "face not on the right side"
+            elif y < 0.02 or y + fh > 0.80:
+                why = "face too near the top or bottom"
+            elif f["sharp"] < 30:
+                why = "face too blurry"
+            else:
+                sim = self._same(f["feat"], refs)
+                if sim < 0.38:
+                    why = f"not recognised as them (match {sim:.2f})"
+                else:
+                    self.photo_note = f"{label}, {path} (match {sim:.2f}, face {fw:.0%} wide, sharpness {f['sharp']:.0f})"
+                    print(f"    looked at {sum(tally.values()) + 1} stills; rejected: {tally}")
+                    return self._download(path)
+            tally[why.split(" (")[0]] = tally.get(why.split(" (")[0], 0) + 1
+        raise ValueError(f"no still passed the checks (looked at {min(len(cands), 90)}): {tally}")
 
 
 class Mock:
