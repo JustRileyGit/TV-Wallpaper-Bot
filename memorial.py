@@ -5,10 +5,11 @@ Usage:
     python memorial.py --mock FILE  use made-up data from a JSON file instead of the internet (for testing)
 
 How it decides (all of these must be true before it makes a memorial):
-  1. The person is among TMDB's most popular people (top PAGES x 20).
-  2. TMDB lists a date of death within the last WINDOW_DAYS days.
-  3. Wikidata (a separate source) lists a date of death within 1 day of TMDB's,
-     and the same date of birth. If the two disagree, nothing is made and the reason is printed.
+  1. Wikidata lists them as dying within the last WINDOW_DAYS days and they have a Wikipedia page in
+     at least MIN_LANGS languages (the measure of being famous worldwide, whatever their job).
+  2. They are on TMDB, TMDB lists a date of death within 1 day of Wikidata's, and the same birth date.
+  3. At least MIN_OUTLETS different news outlets have a headline saying they died.
+  If anything is missing or disagrees, nothing is made and the reason is printed.
 
 Output: memorial/ folder with one .jpg per person plus memorial.json (nothing is posted from here).
 """
@@ -24,8 +25,9 @@ from io import BytesIO
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-PAGES = int(os.environ.get("MEMORIAL_PAGES", "15"))  # 15 pages x 20 people = the top 300
-WINDOW_DAYS = int(os.environ.get("MEMORIAL_WINDOW_DAYS", "10"))
+WINDOW_DAYS = int(os.environ.get("MEMORIAL_WINDOW_DAYS", "5"))
+MIN_LANGS = int(os.environ.get("MEMORIAL_MIN_LANGUAGES", "50"))  # Wikipedia language editions = worldwide fame
+MIN_OUTLETS = int(os.environ.get("MEMORIAL_MIN_OUTLETS", "2"))  # different news outlets that must report it
 OUT = "memorial"
 W, H = 3840, 2160
 TMDB = os.environ.get("TMDB_BASE_URL", "https://api.themoviedb.org/3")
@@ -63,6 +65,43 @@ class Live:
     def person(self, pid):
         return self._get(f"{TMDB}/person/{pid}", self.auth, {"language": "en-GB"}).json()
 
+    def recent_deaths(self, start, end):
+        """Wikidata: people who died between two dates, with how many Wikipedia languages cover them."""
+        q = f"""SELECT ?p ?pLabel ?dod ?links WHERE {{
+          ?p wdt:P31 wd:Q5; wdt:P570 ?dod; wikibase:sitelinks ?links.
+          FILTER(?dod >= "{start}T00:00:00Z"^^xsd:dateTime && ?dod < "{end + timedelta(days=1)}T00:00:00Z"^^xsd:dateTime)
+          FILTER(?links >= 20)
+          SERVICE wikibase:label {{ bd:serviceParam wikibase:language "en". }}
+        }} ORDER BY DESC(?links) LIMIT 150"""
+        r = self._get("https://query.wikidata.org/sparql", {**UA, "Accept": "application/sparql-results+json"}, {"query": q})
+        out = []
+        for b in r.json()["results"]["bindings"]:
+            out.append({"qid": b["p"]["value"].rsplit("/", 1)[-1], "name": b["pLabel"]["value"],
+                        "links": int(b["links"]["value"])})
+        return out
+
+    def tmdb_id(self, qid):
+        res = self._get(f"{TMDB}/find/{qid}", self.auth, {"external_source": "wikidata_id"}).json().get("person_results", [])
+        return res[0]["id"] if res else None
+
+    def news(self, name):
+        """Different news outlets with a headline saying this person died (last 7 days, Google News)."""
+        import xml.etree.ElementTree as ET
+        from urllib.parse import quote
+
+        q = quote(f'"{name}" (dies OR died OR death OR dead) when:7d')
+        r = self._get(f"https://news.google.com/rss/search?q={q}&hl=en-GB&gl=GB&ceid=GB:en", UA)
+        last = name.split()[-1].lower()
+        word = re.compile(r"\b(dies|died|dead|death|passes away|passed away|obituary|rip|mourn\w*|tribute\w*)\b", re.I)
+        outlets, heads = set(), []
+        for it in ET.fromstring(r.content).iter("item"):
+            title = it.findtext("title") or ""
+            src = (it.findtext("source") or "").strip() or title.rsplit(" - ", 1)[-1]
+            if last in title.lower() and word.search(title):
+                outlets.add(src)
+                heads.append(title)
+        return len(outlets), heads[:3]
+
     def external_ids(self, pid):
         return self._get(f"{TMDB}/person/{pid}/external_ids", self.auth).json()
 
@@ -98,8 +137,14 @@ class Live:
         back = next((c["backdrop_path"] for c in rows if c.get("backdrop_path")), None)
         return works[:3], back, roles[:2]
 
-    def backdrop(self, path):
-        r = self._get(f"https://image.tmdb.org/t/p/original{path}", UA)
+    def photo(self, pid):
+        """The best portrait photo of the person themselves (never a film still)."""
+        data = self._get(f"{TMDB}/person/{pid}/images", self.auth).json()
+        profiles = [p for p in data.get("profiles", []) if p.get("width", 0) >= 600 and p.get("height", 0) > p.get("width", 0)]
+        if not profiles:
+            raise ValueError("TMDB has no good portrait photo of them")
+        profiles.sort(key=lambda p: (p.get("vote_average", 0), p.get("vote_count", 0), p.get("width", 0)), reverse=True)
+        r = self._get(f"https://image.tmdb.org/t/p/original{profiles[0]['file_path']}", UA)
         return Image.open(BytesIO(r.content)).convert("RGB")
 
 
@@ -116,6 +161,27 @@ class Mock:
     def person(self, pid):
         return self.d["person"][str(pid)]
 
+    def recent_deaths(self, start, end):
+        out = []
+        for p in self.d["popular"]:
+            q = self.d["external_ids"].get(str(p["id"]), {}).get("wikidata_id") or f"NOQID{p['id']}"
+            out.append({"qid": q, "name": p["name"], "links": p.get("links", 100)})
+        return sorted(out, key=lambda c: -c["links"])
+
+    def tmdb_id(self, qid):
+        for pid, e in self.d["external_ids"].items():
+            if e.get("wikidata_id") == qid:
+                return int(pid)
+        if qid.startswith("NOQID"):
+            return int(qid[5:])
+        return None
+
+    def news(self, name):
+        for p in self.d["popular"]:
+            if p["name"] == name:
+                return p.get("news", 3), ["Mock headline: " + name + " dies"]
+        return 0, []
+
     def external_ids(self, pid):
         return self.d["external_ids"][str(pid)]
 
@@ -128,15 +194,17 @@ class Mock:
         c = self.d.get("credits", {}).get(str(pid), {})
         return c.get("works", []), c.get("backdrop"), c.get("roles", [])
 
-    def backdrop(self, path):
-        # use a supplied picture if there is one (--backdrop FILE), else a plain stand-in
+    def photo(self, pid):
+        # use a supplied picture if there is one (MEMORIAL_BACKDROP=FILE), else a plain stand-in portrait
         if os.environ.get("MEMORIAL_BACKDROP"):
             return Image.open(os.environ["MEMORIAL_BACKDROP"]).convert("RGB")
-        im = Image.new("RGB", (1920, 1080), (20, 30, 52))
+        im = Image.new("RGB", (1000, 1500), (20, 30, 52))
         d = ImageDraw.Draw(im)
-        for i in range(0, 1920, 6):
-            d.line((i, 0, i - 500, 1080), fill=(20 + i // 40, 34 + i // 30, 62 + i // 20), width=6)
-        return im.filter(ImageFilter.GaussianBlur(3))
+        for i in range(0, 1500, 6):
+            d.line((0, i, 1000, i - 300), fill=(40 + i // 20, 60 + i // 30, 90 + i // 25), width=6)
+        d.ellipse((300, 250, 700, 650), fill=(200, 170, 150))
+        d.rectangle((250, 650, 750, 1500), fill=(60, 60, 80))
+        return im.filter(ImageFilter.GaussianBlur(2))
 
 
 # ---------------------------------------------------------------- the decision
@@ -160,57 +228,65 @@ def parse_date(s):
 
 def find_memorials(src, today):
     found, notes = [], []
-    seen = 0
-    for page in range(1, PAGES + 1):
-        batch = src.popular(page)
-        if not batch:
-            break
-        for p in batch:
-            seen += 1
-            info = src.person(p["id"])
-            died = parse_date(info.get("deathday"))
-            if not died:
-                continue
-            age_days = (today - died).days
-            name = info.get("name") or p.get("name")
-            if age_days < 0 or age_days > WINDOW_DAYS:
-                notes.append(f"SKIP {name}: died {died}, outside the {WINDOW_DAYS}-day window")
-                continue
-            born = parse_date(info.get("birthday"))
-            qid = src.external_ids(p["id"]).get("wikidata_id")
-            if not qid:
-                notes.append(f"BLOCKED {name}: TMDB says died {died}, but there is no Wikidata entry to confirm it")
-                continue
-            try:
-                ent = src.wikidata(qid)
-            except Exception as exc:  # network or missing entry
-                notes.append(f"BLOCKED {name}: could not read Wikidata ({exc})")
-                continue
-            wd_died, wd_born = wd_date(ent, "P570"), wd_date(ent, "P569")
-            if not wd_died:
-                notes.append(f"BLOCKED {name}: TMDB says died {died}, Wikidata has no exact death date yet")
-                continue
-            if abs((wd_died - died).days) > 1:
-                notes.append(f"BLOCKED {name}: TMDB says died {died}, Wikidata says {wd_died} (disagree)")
-                continue
-            if born and wd_born and born != wd_born:
-                notes.append(f"BLOCKED {name}: birth dates differ (TMDB {born}, Wikidata {wd_born})")
-                continue
-            found.append(
-                {
-                    "tmdb_id": p["id"],
-                    "name": name,
-                    "born": str(born or wd_born or ""),
-                    "died": str(died),
-                    "wikidata_id": qid,
-                    "description": (ent.get("descriptions", {}).get("en", {}) or {}).get("value", ""),
-                    "place": info.get("place_of_birth") or "",
-                    "department": info.get("known_for_department", "Actor").replace("Acting", "Actor"),
-                    "popularity": p.get("popularity"),
-                }
-            )
-            notes.append(f"CONFIRMED {name}: died {died} (TMDB) / {wd_died} (Wikidata)")
-    notes.append(f"Looked at {seen} popular people.")
+    start = today - timedelta(days=WINDOW_DAYS)
+    cands = src.recent_deaths(start, today)
+    notes.append(f"Wikidata lists {len(cands)} people (20+ languages) who died {start} to {today}.")
+    for c in cands:
+        name, qid, links = c["name"], c["qid"], c["links"]
+        if links < MIN_LANGS:
+            notes.append(f"SKIP {name}: only {links} languages (needs {MIN_LANGS}+ to count as top-tier famous)")
+            continue
+        pid = src.tmdb_id(qid)
+        if not pid:
+            notes.append(f"SKIP {name} ({links} languages): not on TMDB, so no photo/page for the wallpaper")
+            continue
+        info = src.person(pid)
+        died = parse_date(info.get("deathday"))
+        if not died:
+            notes.append(f"BLOCKED {name} ({links} languages): Wikidata says died, TMDB has no death date yet")
+            continue
+        if (today - died).days < 0 or (today - died).days > WINDOW_DAYS:
+            notes.append(f"SKIP {name}: TMDB death date {died} is outside the {WINDOW_DAYS}-day window")
+            continue
+        born = parse_date(info.get("birthday"))
+        try:
+            ent = src.wikidata(qid)
+        except Exception as exc:
+            notes.append(f"BLOCKED {name}: could not read Wikidata ({exc})")
+            continue
+        wd_died, wd_born = wd_date(ent, "P570"), wd_date(ent, "P569")
+        if not wd_died:
+            notes.append(f"BLOCKED {name}: TMDB says died {died}, Wikidata has no exact death date yet")
+            continue
+        if abs((wd_died - died).days) > 1:
+            notes.append(f"BLOCKED {name}: TMDB says died {died}, Wikidata says {wd_died} (disagree)")
+            continue
+        if born and wd_born and born != wd_born:
+            notes.append(f"BLOCKED {name}: birth dates differ (TMDB {born}, Wikidata {wd_born})")
+            continue
+        try:
+            outlets, heads = src.news(name)
+        except Exception as exc:
+            notes.append(f"BLOCKED {name}: could not check the news ({exc})")
+            continue
+        if outlets < MIN_OUTLETS:
+            notes.append(f"BLOCKED {name}: both sources agree, but only {outlets} news outlet(s) report it (needs {MIN_OUTLETS})")
+            continue
+        found.append(
+            {
+                "tmdb_id": pid,
+                "name": info.get("name") or name,
+                "born": str(born or wd_born or ""),
+                "died": str(died),
+                "wikidata_id": qid,
+                "languages": links,
+                "news_outlets": outlets,
+                "description": (ent.get("descriptions", {}).get("en", {}) or {}).get("value", ""),
+                "place": info.get("place_of_birth") or "",
+            }
+        )
+        notes.append(f"CONFIRMED {name} ({links} languages): died {died} (TMDB) / {wd_died} (Wikidata); "
+                     f"{outlets} outlets, e.g. \"{heads[0] if heads else ''}\"")
     return found, notes
 
 
@@ -276,6 +352,24 @@ def short_bio(person):
     return " ".join(parts)
 
 
+def landscape_from_portrait(photo):
+    """Put a portrait photo on the right of a 16:9 frame, with a soft dark fill of the same photo on the
+    left, so it can go through the same drawing code as the normal landscape backdrops."""
+    fw, fh = 1920, 1080
+    fill = photo.resize((fw, int(photo.height * fw / photo.width)), Image.LANCZOS)
+    top = max(0, (fill.height - fh) // 3)  # keep the upper part (faces are near the top)
+    fill = fill.crop((0, top, fw, top + fh)).filter(ImageFilter.GaussianBlur(40))
+    fill = Image.eval(fill, lambda v: int(v * 0.5))
+    ph = fh
+    pw = int(photo.width * ph / photo.height)
+    if pw > 1000:  # unusually wide portrait: limit it
+        pw = 1000
+        ph = int(photo.height * pw / photo.width)
+    p = photo.resize((pw, ph), Image.LANCZOS)
+    fill.paste(p, (fw - pw - 60, (fh - ph) // 2))
+    return fill
+
+
 def make_image(person, backdrop):
     """Same canvas, backdrop position, text positions and fonts as the weekly colour wallpapers."""
     style = load_house_style()
@@ -334,6 +428,11 @@ def who(src, name):
                 wd = f"Wikidata {qid}: born {wd_date(ent, 'P569')}, died {wd_date(ent, 'P570')}"
             except Exception as exc:
                 wd = f"Wikidata {qid}: unreadable ({exc})"
+        try:
+            n_out, heads = src.news(info.get("name") or name)
+            wd += f" | news outlets: {n_out} {heads[:1]}"
+        except Exception as exc:
+            wd += f" | news check failed ({exc})"
         print(f"  TMDB id {r['id']} {info.get('name')}: popularity {r.get('popularity')}, "
               f"born {info.get('birthday')}, died {info.get('deathday')}; {wd or 'no Wikidata id'}")
 
@@ -361,16 +460,12 @@ def main():
     items = []
     for p in found:
         try:
-            works, back, roles = src.credits(p["tmdb_id"])
-            if not back and not mock:
-                raise ValueError("none of their work has a backdrop on TMDB")
-            p["works"] = works
-            p["roles"] = roles
+            photo = src.photo(p["tmdb_id"])
             born = parse_date(p.get("born"))
             died = parse_date(p["died"])
             if born and died:
                 p["age"] = died.year - born.year - ((died.month, died.day) < (born.month, born.day))
-            img = make_image(p, src.backdrop(back))
+            img = make_image(p, landscape_from_portrait(photo))
         except Exception as exc:
             print(f"  BLOCKED {p['name']}: could not build the picture ({exc})")
             continue

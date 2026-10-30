@@ -30,6 +30,18 @@
       "id": 6,
       "name": "Sample Person Six (no Wikidata entry)",
       "popularity": 60.0
+    },
+    {
+      "id": 7,
+      "name": "Sample Person Seven (famous, no news)",
+      "popularity": 50,
+      "news": 0
+    },
+    {
+      "id": 8,
+      "name": "Sample Person Eight (not famous enough)",
+      "popularity": 40,
+      "links": 10
     }
   ],
   "person": {
@@ -70,6 +82,18 @@
       "birthday": "1955-11-11",
       "deathday": "2026-10-27",
       "profile_path": "/x.jpg"
+    },
+    "7": {
+      "name": "Sample Person Seven",
+      "birthday": "1948-02-03",
+      "deathday": "2026-10-29",
+      "profile_path": "/x.jpg"
+    },
+    "8": {
+      "name": "Sample Person Eight",
+      "birthday": "1965-06-07",
+      "deathday": "2026-10-28",
+      "profile_path": "/x.jpg"
     }
   },
   "external_ids": {
@@ -90,6 +114,12 @@
     },
     "6": {
       "wikidata_id": null
+    },
+    "7": {
+      "wikidata_id": "Q7"
+    },
+    "8": {
+      "wikidata_id": "Q8"
     }
   },
   "wikidata": {
@@ -176,6 +206,62 @@
     },
     "Q5": {
       "claims": {}
+    },
+    "Q7": {
+      "claims": {
+        "P569": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1948-02-03T00:00:00Z",
+                  "precision": 11
+                }
+              }
+            }
+          }
+        ],
+        "P570": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+2026-10-29T00:00:00Z",
+                  "precision": 11
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "Q8": {
+      "claims": {
+        "P569": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1965-06-07T00:00:00Z",
+                  "precision": 11
+                }
+              }
+            }
+          }
+        ],
+        "P570": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+2026-10-28T00:00:00Z",
+                  "precision": 11
+                }
+              }
+            }
+          }
+        ]
+      }
     }
   },
   "credits": {
