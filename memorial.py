@@ -156,7 +156,10 @@ class Live:
              "iiurlwidth": 2560},
         ).json()
         rows = []
+        stats = {"files": 0, "big landscape": 0, "licence ok": 0}
+        lic_seen = {}
         for pg in (j.get("query", {}).get("pages", {}) or {}).values():
+            stats["files"] += 1
             ii = (pg.get("imageinfo") or [{}])[0]
             w, h, md = ii.get("width", 0), ii.get("height", 0), ii.get("extmetadata", {})
             lic = (md.get("LicenseShortName", {}).get("value") or "").strip()
@@ -164,13 +167,17 @@ class Live:
             ok_lic = low.startswith(("cc by", "cc0", "public domain", "pd")) and " nc" not in low and " nd" not in low
             if ii.get("mime") not in ("image/jpeg", "image/png") or w < 2000 or not 1.4 <= w / max(h, 1) <= 2.2:
                 continue
+            stats["big landscape"] += 1
+            lic_seen[lic or "none"] = lic_seen.get(lic or "none", 0) + 1
             if not ok_lic or md.get("NonFree", {}).get("value", "").lower() == "true":
                 continue
+            stats["licence ok"] += 1
             artist = re.sub(r"<[^>]+>", "", md.get("Artist", {}).get("value") or "").strip() or "Unknown author"
             artist = re.sub(r"\s+", " ", artist)[:60]
             credit = f"Photo: {artist} / {lic}, via Wikimedia Commons"
             rows.append((w, ii.get("thumburl") or ii["url"], f"Commons photo {pg.get('title', '')}", credit))
         rows.sort(key=lambda r: -r[0])
+        print(f"    Commons category '{cat}': {stats}; licences seen on big landscape files: {lic_seen}")
         return [("landscape", u, lab, cr) for _, u, lab, cr in rows[:10]]
 
     def _download(self, path):
