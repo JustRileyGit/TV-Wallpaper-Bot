@@ -37,6 +37,8 @@ jobs:
           printf '%s' "$DEVVIT_TOKEN" > ~/.devvit/token
           chmod 600 ~/.devvit/token
           npm ci --silent
+          printf 'export type BundleItem = {title: string; dataUrl: string}\nexport const BUNDLE: {generated: string; items: BundleItem[]} = {generated: "x", items: []}\nexport type MemorialItem = {id: string; title: string; died: string; dataUrl: string}\nexport const MEMORIALS: MemorialItem[] = []\n' > src/server/bundle.ts
+          npm run build --silent
           timeout 45 npx devvit logs "r/${SUB#r/}" trendingtvbackdrops --since "$SINCE" --show-timestamps 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-300 > ../logs.txt || true
           wc -l ../logs.txt
           MSG=$(tail -n 40 ../logs.txt)
