@@ -1,12 +1,17 @@
 import {createHash} from 'node:crypto'
 import type {IncomingMessage, ServerResponse} from 'node:http'
 import {context, media, reddit, redis, scheduler} from '@devvit/web/server'
-import {BUNDLE} from './bundle.ts'
+import {BUNDLE, MEMORIALS} from './bundle.ts'
 
 const MAX_ITEMS = 25
 const GAP_MS = 2 * 60 * 1000
 const MAX_RETRIES = 3
 const STALE_MS = 10 * 60 * 1000
+
+// Memorial posts (see memorial.py): posted once per person, and kept for at least 2 weeks.
+const MEMORIAL_PREFIX = 'In memory of '
+const MEMORIAL_KEEP_MS = 14 * 24 * 60 * 60 * 1000
+const MEMORIAL_MAX_TRIES = 5
 
 type State = {
   generated: string
@@ -116,6 +121,8 @@ async function finish(s: State): Promise<void> {
     for (const post of recent) {
       if (post.authorName !== me.username) continue
       if (post.createdAt.getTime() >= s.startedAt) continue
+      // A memorial stays up for at least 2 weeks; the weekly clean-up must not remove it early.
+      if (post.title.startsWith(MEMORIAL_PREFIX) && Date.now() - post.createdAt.getTime() < MEMORIAL_KEEP_MS) continue
       try {
         await post.delete()
         deleted++
@@ -132,6 +139,61 @@ async function finish(s: State): Promise<void> {
     'Weekly backdrops posted',
     `All ${s.titles.length} backdrops for week ${s.generated} are posted on r/${context.subredditName}. Removed ${deleted} old post(s).`
   )
+  // The memorial, if there is a new one, is the very last post of the run.
+  console.log(await safeMemorials())
+}
+
+// Posts each bundled memorial once. A redis note per person stops it ever being posted twice,
+// even though it is checked on several days and the app is re-installed every week.
+async function postMemorials(): Promise<string> {
+  const done: string[] = []
+  for (const m of MEMORIALS.slice(0, 3)) {
+    const key = `memorial:${m.id}`
+    if (await redis.get(key)) continue
+    const triesKey = `memorialTries:${m.id}`
+    const tries = Number((await redis.get(triesKey)) ?? '0')
+    if (tries >= MEMORIAL_MAX_TRIES) continue
+    await redis.set(key, JSON.stringify({status: 'posting', at: Date.now()}))
+    try {
+      if (!m.title.startsWith(MEMORIAL_PREFIX)) throw new Error(`unexpected memorial title: ${m.title}`)
+      const up = await media.upload({url: m.dataUrl, type: 'image'})
+      await reddit.submitPost({
+        subredditName: context.subredditName,
+        title: m.title,
+        kind: 'image',
+        imageUrls: [up.mediaUrl],
+      })
+    } catch (err) {
+      if (!String(err).includes('is being created asynchronously')) {
+        console.error(`memorial ${m.id} failed: ${err}`)
+        await redis.del(key)
+        await redis.set(triesKey, String(tries + 1))
+        if (tries + 1 >= MEMORIAL_MAX_TRIES)
+          await notify(
+            `Memorial NOT posted: ${m.title}`,
+            `Posting the memorial failed ${MEMORIAL_MAX_TRIES} times, so I stopped trying. Last error: ${err}`
+          )
+        continue
+      }
+    }
+    await redis.set(key, JSON.stringify({status: 'posted', at: Date.now()}))
+    await notify(
+      `Memorial posted: ${m.title}`,
+      `The memorial "${m.title}" is now on r/${context.subredditName}. It stays up for at least 2 weeks.`
+    )
+    done.push(m.title)
+  }
+  return done.length ? `Posted memorial(s): ${done.join('; ')}` : 'No new memorials to post.'
+}
+
+// Looks for memorials without ever being able to disturb the weekly posting.
+async function safeMemorials(): Promise<string> {
+  try {
+    return await postMemorials()
+  } catch (err) {
+    console.error(`memorial check failed: ${err}`)
+    return `Memorial check failed: ${err}`
+  }
 }
 
 // Second timer check: if the images are stale (GitHub did not deliver new ones), say so.
@@ -206,6 +268,13 @@ export async function onReq(req: IncomingMessage, res: ServerResponse): Promise<
         return writeJson(res, 200, {})
       case '/internal/scheduler/weekly-check':
         console.log(await check())
+        // A memorial is never posted between the wallpapers. While a weekly run is going, finish() posts it
+        // last; if no weekly run is going (nothing new this week, or it already finished), post it now.
+        if (!(await loadState())) console.log(await safeMemorials())
+        return writeJson(res, 200, {})
+      case '/internal/scheduler/memorial-wed-1':
+      case '/internal/scheduler/memorial-wed-2':
+        console.log(await safeMemorials())
         return writeJson(res, 200, {})
       case '/internal/scheduler/post-next':
         await postNext()

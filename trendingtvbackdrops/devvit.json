@@ -31,6 +31,14 @@
         "endpoint": "/internal/scheduler/weekly-check",
         "cron": "0 6 * * 0"
       },
+      "memorial-wed-1": {
+        "endpoint": "/internal/scheduler/memorial-wed-1",
+        "cron": "0 11 * * 3"
+      },
+      "memorial-wed-2": {
+        "endpoint": "/internal/scheduler/memorial-wed-2",
+        "cron": "0 19 * * 3"
+      },
       "post-next": {
         "endpoint": "/internal/scheduler/post-next"
       }

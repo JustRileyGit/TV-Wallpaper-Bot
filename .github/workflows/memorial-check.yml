@@ -1,0 +1,106 @@
+name: Memorial check
+
+# Looks for a very famous person who died in the last few days. If there is a new one, it makes the
+# memorial picture and puts it into the Reddit app, which posts it and keeps it up for at least 2 weeks.
+# Tuesday is the midweek check (the Reddit app then posts on Wednesday); the Saturday weekly build does the same check on its own.
+# Nothing happens unless memorial_settings.json says "enabled": true.
+run-name: "${{ github.event_name == 'schedule' && 'Memorial check (GitHub timer)' || 'Memorial check (manual)' }}"
+
+# Shares its queue with the weekly build, so the two can never install on top of each other.
+concurrency:
+  group: weekly-backdrops
+  cancel-in-progress: false
+
+on:
+  schedule:
+    - cron: "17 2 * * 2"    # Tuesday 02:17 UTC (a day early, so even a very late GitHub timer is done before the app looks on Wednesday)
+    - cron: "17 10 * * 2"   # Tuesday 10:17 UTC (second chance)
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Make and send the memorial even if it was already sent before"
+        type: boolean
+        default: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      issues: write
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is this turned on?
+        run: |
+          ON=$(python3 memorial_state.py enabled)
+          echo "Memorials turned on: $ON"
+          echo "ON=$ON" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v5
+        if: env.ON == 'true'
+        with:
+          python-version: "3.12"
+      - name: Install requirements
+        if: env.ON == 'true'
+        run: pip install -r requirements.txt "opencv-python-headless==4.10.0.84"
+      - name: Get the font and face-recognition models
+        if: env.ON == 'true'
+        run: |
+          curl -fsSL -o Roboto-Light.ttf https://github.com/googlefonts/roboto/raw/main/src/hinted/Roboto-Light.ttf
+          curl -fsSL -o yunet.onnx https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
+          curl -fsSL -o sface.onnx https://github.com/opencv/opencv_zoo/raw/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx
+      - name: Look for memorials
+        if: env.ON == 'true'
+        env:
+          TMDB_BEARER_TOKEN: ${{ secrets.TMDB_BEARER_TOKEN }}
+        run: |
+          python memorial.py 2>&1 | tee result.txt
+          if [ "$(python3 memorial_state.py new)" = "true" ] || [ "${{ inputs.force }}" = "true" ]; then
+            echo "SEND=true" >> "$GITHUB_ENV"
+          else
+            echo "Nothing new to send."
+          fi
+      - name: Tell Riley if a picture is needed
+        if: env.ON == 'true' && always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python notify_missing_picture.py
+      - name: Make this week's images (needed to rebuild the app)
+        if: env.SEND == 'true'
+        env:
+          TMDB_BEARER_TOKEN: ${{ secrets.TMDB_BEARER_TOKEN }}
+        run: python make_wallpapers.py color
+      - uses: actions/setup-node@v4
+        if: env.SEND == 'true'
+        with:
+          node-version: "24"
+      - name: Update the Reddit app with the memorial
+        if: env.SEND == 'true'
+        env:
+          DEVVIT_TOKEN: ${{ secrets.DEVVIT_TOKEN }}
+        working-directory: trendingtvbackdrops
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.devvit
+          printf '%s' "$DEVVIT_TOKEN" > ~/.devvit/token
+          chmod 600 ~/.devvit/token
+          python3 make_bundle.py ../site ../memorial
+          npm ci
+          npm run build
+          npx devvit upload 2>&1 | tee upload.log
+          VERSION=$(sed 's/\x1b\[[0-9;]*m//g' upload.log | grep -o 'bumped app version to: [0-9.]*' | awk '{print $NF}')
+          test -n "$VERSION" || { echo "Could not read the new app version"; exit 1; }
+          echo "Installing version $VERSION on r/WeeklyTVBackdrops"
+          npx devvit install r/WeeklyTVBackdrops "trendingtvbackdrops@$VERSION"
+      - name: Remember who has been sent
+        if: env.SEND == 'true'
+        run: |
+          python3 memorial_state.py record
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add memorial_posted.json
+          if git diff --cached --quiet; then echo "Nothing new to record"; else
+            git commit -m "Record memorials sent $(date -u +%F)"
+            git pull --rebase
+            git push
+          fi

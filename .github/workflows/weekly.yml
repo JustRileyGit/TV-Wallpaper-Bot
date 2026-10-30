@@ -28,6 +28,7 @@ jobs:
     permissions:
       contents: write
       actions: read
+      issues: write
     timeout-minutes: 30
     steps:
       - name: Already built recently? Then stop (scheduled runs only)
@@ -106,6 +107,23 @@ jobs:
         if: env.STYLE_USED != 'debug' && env.SKIP_ALL != 'true'
         with:
           node-version: "24"
+      - name: Look for memorials (this can never stop the weekly build)
+        if: env.STYLE_USED != 'debug' && env.SKIP_ALL != 'true'
+        continue-on-error: true
+        env:
+          TMDB_BEARER_TOKEN: ${{ secrets.TMDB_BEARER_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(python3 memorial_state.py enabled)" = "true" ]; then
+            pip install -q "opencv-python-headless==4.10.0.84"
+            curl -fsSL -o Roboto-Light.ttf https://github.com/googlefonts/roboto/raw/main/src/hinted/Roboto-Light.ttf
+            curl -fsSL -o yunet.onnx https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
+            curl -fsSL -o sface.onnx https://github.com/opencv/opencv_zoo/raw/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx
+            python memorial.py
+            python notify_missing_picture.py
+          else
+            echo "Memorials are turned off."
+          fi
       - name: Update the Reddit app with this week's images
         if: env.STYLE_USED != 'debug' && env.SKIP_ALL != 'true'
         env:
@@ -117,7 +135,9 @@ jobs:
           printf '%s' "$DEVVIT_TOKEN" > ~/.devvit/token
           chmod 600 ~/.devvit/token
           # Put this week's images inside the app
-          python3 make_bundle.py ../site
+          MEM=""
+          if [ "$(python3 ../memorial_state.py enabled)" = "true" ] && [ -f ../memorial/memorial.json ]; then MEM="../memorial"; fi
+          python3 make_bundle.py ../site $MEM
           npm ci
           npm run build
           # Upload the new version, then install it on the real subreddit
@@ -126,3 +146,16 @@ jobs:
           test -n "$VERSION" || { echo "Could not read the new app version"; exit 1; }
           echo "Installing version $VERSION on r/WeeklyTVBackdrops"
           npx devvit install r/WeeklyTVBackdrops "trendingtvbackdrops@$VERSION"
+      - name: Remember which memorials were sent
+        if: env.STYLE_USED != 'debug' && env.SKIP_ALL != 'true'
+        continue-on-error: true
+        run: |
+          if [ "$(python3 memorial_state.py enabled)" = "true" ]; then
+            python3 memorial_state.py record
+            git add memorial_posted.json
+            if git diff --cached --quiet; then echo "Nothing new to record"; else
+              git commit -m "Record memorials sent $(date -u +%F)"
+              git pull --rebase
+              git push
+            fi
+          fi
