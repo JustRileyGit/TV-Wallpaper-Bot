@@ -48,12 +48,19 @@ class Live:
         self.auth = {"Authorization": f"Bearer {token}", "accept": "application/json"}
 
     def _get(self, url, headers, params=None):
-        for attempt in range(4):
-            r = self.requests.get(url, headers=headers, params=params, timeout=30)
-            if r.status_code in (429, 500, 502, 503, 504):
-                import time
+        import time
 
-                time.sleep(2 * (attempt + 1))
+        r = None
+        for attempt in range(4):
+            try:
+                r = self.requests.get(url, headers=headers, params=params, timeout=60)
+            except (self.requests.Timeout, self.requests.ConnectionError):
+                if attempt == 3:
+                    raise
+                time.sleep(3 * (attempt + 1))
+                continue
+            if r.status_code in (429, 500, 502, 503, 504):
+                time.sleep(3 * (attempt + 1))
                 continue
             r.raise_for_status()
             return r
