@@ -361,21 +361,19 @@ def short_bio(person):
 
 
 def landscape_from_portrait(photo):
-    """Put a portrait photo on the right of a 16:9 frame, with a soft dark fill of the same photo on the
-    left, so it can go through the same drawing code as the normal landscape backdrops."""
-    fw, fh = 1920, 1080
-    fill = photo.resize((fw, int(photo.height * fw / photo.width)), Image.LANCZOS)
-    top = max(0, (fill.height - fh) // 3)  # keep the upper part (faces are near the top)
-    fill = fill.crop((0, top, fw, top + fh)).filter(ImageFilter.GaussianBlur(40))
-    fill = Image.eval(fill, lambda v: int(v * 0.5))
-    ph = fh
-    pw = int(photo.width * ph / photo.height)
-    if pw > 1000:  # unusually wide portrait: limit it
-        pw = 1000
-        ph = int(photo.height * pw / photo.width)
-    p = photo.resize((pw, ph), Image.LANCZOS)
-    fill.paste(p, (fw - pw - 60, (fh - ph) // 2))
-    return fill
+    """Crop the person's photo to a 16:9 landscape that fills the whole frame, like the normal backdrops.
+    Faces sit in the upper part of a portrait, so the crop is centred about a third of the way down."""
+    w, h = photo.size
+    ch = int(w * 9 / 16)
+    if ch >= h:  # already landscape (or nearly): crop the sides instead
+        cw = int(h * 16 / 9)
+        left = (w - cw) // 2
+        crop = photo.crop((left, 0, left + cw, h))
+    else:
+        top = int(h * 0.30 - ch / 2)
+        top = max(0, min(top, h - ch))
+        crop = photo.crop((0, top, w, top + ch))
+    return crop.resize((1920, 1080), Image.LANCZOS)
 
 
 def make_image(person, backdrop):
@@ -388,7 +386,7 @@ def make_image(person, backdrop):
     # name (where the title/logo normally goes), shrunk if very long
     name = person["name"]
     size = 190
-    while size > 100 and d.textlength(name, font=load_font(size)) > 2300:
+    while size > 100 and d.textlength(name, font=load_font(size)) > 1700:
         size -= 10
     f_title = load_font(size)
     d.text((200 + off, 420 + off), name, font=f_title, fill=shadow)
