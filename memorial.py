@@ -571,8 +571,6 @@ TRIBUTES = [
 ]
 LOVED_BY = [
     "Loved by millions around the world.",
-    "Adored by fans across the world.",
-    "Cherished by people everywhere.",
     "A name the whole world knew and loved.",
     "Loved by so many, remembered by all.",
 ]
