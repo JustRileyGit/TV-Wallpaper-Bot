@@ -149,16 +149,27 @@ class Live:
         allows reuse with credit. Returns [("landscape", url, label, credit_text)], biggest first."""
         ent = self.wikidata(qid)
         cat = ent["claims"]["P373"][0]["mainsnak"]["datavalue"]["value"]
-        j = self._get(
-            "https://commons.wikimedia.org/w/api.php", UA,
-            {"action": "query", "format": "json", "generator": "categorymembers", "gcmtitle": f"Category:{cat}",
-             "gcmtype": "file", "gcmlimit": 100, "prop": "imageinfo", "iiprop": "url|size|mime|extmetadata",
-             "iiurlwidth": 2560},
-        ).json()
+        api = "https://commons.wikimedia.org/w/api.php"
+        cats = [cat]
+        try:  # their category usually holds only a few files; the rest sit in sub-categories
+            sub = self._get(api, UA, {"action": "query", "format": "json", "list": "categorymembers",
+                                      "cmtitle": f"Category:{cat}", "cmtype": "subcat", "cmlimit": 40}).json()
+            cats += [m["title"].split(":", 1)[1] for m in sub.get("query", {}).get("categorymembers", [])]
+        except Exception:
+            pass
+        pages = {}
+        for c in cats[:25]:
+            j = self._get(
+                api, UA,
+                {"action": "query", "format": "json", "generator": "categorymembers", "gcmtitle": f"Category:{c}",
+                 "gcmtype": "file", "gcmlimit": 60, "prop": "imageinfo", "iiprop": "url|size|mime|extmetadata",
+                 "iiurlwidth": 2560},
+            ).json()
+            pages.update(j.get("query", {}).get("pages", {}) or {})
         rows = []
         stats = {"files": 0, "big landscape": 0, "licence ok": 0}
         lic_seen = {}
-        for pg in (j.get("query", {}).get("pages", {}) or {}).values():
+        for pg in pages.values():
             stats["files"] += 1
             ii = (pg.get("imageinfo") or [{}])[0]
             w, h, md = ii.get("width", 0), ii.get("height", 0), ii.get("extmetadata", {})
@@ -177,7 +188,7 @@ class Live:
             credit = f"Photo: {artist} / {lic}, via Wikimedia Commons"
             rows.append((w, ii.get("thumburl") or ii["url"], f"Commons photo {pg.get('title', '')}", credit))
         rows.sort(key=lambda r: -r[0])
-        print(f"    Commons category '{cat}': {stats}; licences seen on big landscape files: {lic_seen}")
+        print(f"    Commons category '{cat}' (+{len(cats) - 1} sub-categories): {stats}; licences seen on big landscape files: {lic_seen}")
         return [("landscape", u, lab, cr) for _, u, lab, cr in rows[:10]]
 
     def _download(self, path):
