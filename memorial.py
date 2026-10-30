@@ -647,7 +647,18 @@ def landscape_from_portrait(photo):
 def make_image(person, backdrop):
     """Same canvas, backdrop position, text positions and fonts as the weekly colour wallpapers."""
     style = load_house_style()
-    img = style["generate_background_fast"](backdrop, target_width=3000)
+    mode = person.get("style", "colour")  # colour = tinted blurred background (default); black = plain black; mono = black + black-and-white photo
+    if mode == "colour":
+        img = style["generate_background_fast"](backdrop, target_width=3000)
+    else:
+        bd = backdrop.convert("L").convert("RGB") if mode == "mono" else backdrop
+        canvas = Image.new("RGBA", (3840, 2160), (0, 0, 0, 255))
+        r = bd.resize((3000, int(bd.height * 3000 / bd.width)), Image.LANCZOS).convert("RGBA")
+        mask = style["vignette_side"](r.height, r.width, fade_ratio=0.3, fade_power=2.5, position="bottom-left",
+                                      offset_left=0, offset_bottom=150).filter(ImageFilter.GaussianBlur(radius=60))
+        r.putalpha(mask)
+        canvas.paste(r, (3840 - r.width, 0), r)
+        img = canvas.convert("RGB")
     # a soft dark wash on the left so the writing stays easy to read whatever the picture is
     arr = np.array(img).astype(np.float32)
     ramp = np.clip(1 - np.arange(arr.shape[1]) / 2300, 0, 1) ** 1.5 * 0.55
@@ -754,8 +765,8 @@ def try_people(src, names):
              "died": str(datetime.now(timezone.utc).date()), "place": info.get("place_of_birth") or "", "test": True}
         try:
             photo = src.photo(p["tmdb_id"])
-            img = make_image(p, photo)
-            img.save(os.path.join(OUT, f"try_{p['tmdb_id']}.jpg"), quality=90)
+            for mode in ("colour", "black", "mono"):
+                make_image({**p, "style": mode}, photo).save(os.path.join(OUT, f"try_{p['tmdb_id']}_{mode}.jpg"), quality=90)
             print(f"TRY {p['name']}: PICTURE FOUND, {src.photo_note}")
         except Exception as exc:
             print(f"TRY {p['name']}: NO PICTURE ({exc})")
