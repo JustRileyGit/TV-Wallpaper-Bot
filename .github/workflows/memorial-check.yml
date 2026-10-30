@@ -36,7 +36,7 @@ jobs:
           ON=$(python3 memorial_state.py enabled)
           echo "Memorials turned on: $ON"
           echo "ON=$ON" >> "$GITHUB_ENV"
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: env.ON == 'true'
         with:
           python-version: "3.12"

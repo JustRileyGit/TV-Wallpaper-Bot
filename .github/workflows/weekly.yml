@@ -44,7 +44,7 @@ jobs:
           if [ "$DONE" -gt 0 ]; then echo "SKIP_ALL=true" >> "$GITHUB_ENV"; echo "A build already worked recently; nothing to do."; fi
       - uses: actions/checkout@v4
         if: env.SKIP_ALL != 'true'
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: env.SKIP_ALL != 'true'
         with:
           python-version: "3.12"
