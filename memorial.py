@@ -575,7 +575,6 @@ LOVED_BY = [
     "Adored by fans across the world.",
     "Cherished by people everywhere.",
     "A name the whole world knew and loved.",
-    "Missed by fans around the world.",
     "Loved by so many, remembered by all.",
 ]
 
