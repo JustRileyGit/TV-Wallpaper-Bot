@@ -31,7 +31,7 @@ jobs:
           for kind in ("movie",):
               d = requests.get(f"https://api.themoviedb.org/3/{kind}/{i}", headers=h).json()
               out.append(f"{d.get('title')} release={d.get('release_date')} status={d.get('status')} orig_lang={d.get('original_language')}")
-              for label, params in (("language=en-US", {"language": "en-US"}), ("language=en", {"language": "en"}), ("include=en,null", {"include_image_language": "en,null"}), ("include=*", {"include_image_language": "en,null,fr,de,es,it,ja,ko,pt,ru,zh,xx"}), ("none", {})):
+              for label, params in (("language=en-US", {"language": "en-US"}), ("language=en", {"language": "en"}), ("include=en,null", {"include_image_language": "en,null"}), ("include=*", {"include_image_language": "en,null,fr,de,es,it,ja,ko,pt,ru,zh,xx"}), ("en + cachebust", {"include_image_language": "en", "cb": str(__import__("time").time())}), ("none", {})):
                   d = requests.get(f"https://api.themoviedb.org/3/{kind}/{i}/images", headers=h, params=params)
                   j = d.json()
                   out.append(f"{label}: HTTP {d.status_code} logos={len(j.get('logos',[]))} posters={len(j.get('posters',[]))} backdrops={len(j.get('backdrops',[]))} " + ", ".join(f"{l.get('iso_639_1')}:{l['file_path'][-9:]}:{l.get('vote_average',0):.1f}" for l in j.get('logos',[]))[:300])
