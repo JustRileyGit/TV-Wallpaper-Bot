@@ -212,7 +212,9 @@ class Live:
                 cands.append(("landscape", t["file_path"], f"still from {m.get('title') or m.get('name') or '?'}"))
         except Exception as exc:
             tried.append(f"tagged pictures unavailable ({exc})")
-        if qid:
+        # Commons is OFF by default: a face check cannot tell a real photo of the person from a museum
+        # mannequin or a lookalike, so it is only used if MEMORIAL_USE_COMMONS=1 is set on purpose.
+        if qid and os.environ.get("MEMORIAL_USE_COMMONS") == "1":
             try:
                 cands += self.commons_candidates(qid)
             except Exception as exc:
