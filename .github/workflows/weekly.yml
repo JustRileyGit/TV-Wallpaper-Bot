@@ -103,7 +103,7 @@ jobs:
             git pull --rebase
             git push
           fi
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: env.STYLE_USED != 'debug' && env.SKIP_ALL != 'true'
         with:
           node-version: "24"
