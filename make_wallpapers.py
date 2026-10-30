@@ -140,19 +140,27 @@ for _rank, _it in enumerate(trending_items, 1):
 LOGO_FALLBACK = '''
 def get_logo(media_type, media_id, language):
     # English logos only, never SVG (the image library cannot draw those), best rated first.
-    try:
-        r = requests.get(f"{TMDB_BASE_URL}/{media_type}/{media_id}/images?include_image_language=en", headers=headers)
-        if r.status_code != 200:
-            print(f"[logo] {media_type} {media_id}: TMDB answered HTTP {r.status_code}; using the text title")
-            return None
-        logos = r.json().get("logos", [])
-    except Exception as exc:
-        print(f"[logo] {media_type} {media_id}: lookup failed ({exc}); using the text title")
-        return None
-    usable = [l for l in logos if l.get("iso_639_1") == "en" and not str(l.get("file_path", "")).lower().endswith(".svg")]
-    if not usable:
+    # TMDB sometimes hides an English logo when asked for "en" alone but returns it when asked for
+    # a wide list of languages, so ask the narrow way first and the wide way second.
+    asks = ["en", "en,null,xx,fr,de,es,it,pt,ja,ko,zh,ru"]
+    usable, total, svgs = [], 0, 0
+    for ask in asks:
+        try:
+            r = requests.get(f"{TMDB_BASE_URL}/{media_type}/{media_id}/images?include_image_language={ask}", headers=headers)
+            if r.status_code != 200:
+                print(f"[logo] {media_type} {media_id}: TMDB answered HTTP {r.status_code}; trying again or using the text title")
+                continue
+            logos = r.json().get("logos", [])
+        except Exception as exc:
+            print(f"[logo] {media_type} {media_id}: lookup failed ({exc}); trying again or using the text title")
+            continue
+        total = len(logos)
         svgs = sum(1 for l in logos if str(l.get("file_path", "")).lower().endswith(".svg"))
-        print(f"[logo] {media_type} {media_id}: no usable English logo ({len(logos)} English found, {svgs} of them SVG); using the text title")
+        usable = [l for l in logos if l.get("iso_639_1") == "en" and not str(l.get("file_path", "")).lower().endswith(".svg")]
+        if usable:
+            break
+    if not usable:
+        print(f"[logo] {media_type} {media_id}: no usable English logo ({total} logos found, {svgs} of them SVG); using the text title")
         return None
     best = sorted(usable, key=lambda l: (l.get("vote_average", 0), l.get("width", 0)), reverse=True)[0]
     return best["file_path"]

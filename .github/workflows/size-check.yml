@@ -22,7 +22,8 @@ jobs:
         env:
           TMDB_BEARER_TOKEN: ${{ secrets.TMDB_BEARER_TOKEN }}
         run: |
-          python make_wallpapers.py color
+          python make_wallpapers.py color 2>&1 | tee build.log
+          echo "::notice title=Logos::$(grep -c '\[logo\]' build.log) missing: $(grep '\[logo\]' build.log | cut -c1-150 | tr '\n' ';' | cut -c1-3000)"
           python - <<'PY'
           import glob, os
           rows = sorted((os.path.getsize(f), os.path.basename(f)) for f in glob.glob("site/*.jpg"))
