@@ -566,11 +566,7 @@ def load_font(size):
 # Wordings the system chooses from. The choice is fixed per person (so re-running gives the same words),
 # but different people get different ones. Add more lines here any time.
 TRIBUTES = [
-    "Forever in our hearts. Thank you for the memories.",
-    "Gone but never forgotten. Thank you for the memories.",
     "You will be missed, and always remembered.",
-    "Thank you for the memories. Rest in peace.",
-    "A light that will never fade. Thank you for the memories.",
     "Forever remembered, and dearly missed.",
     "Rest in peace. You will be in our hearts always.",
 ]
