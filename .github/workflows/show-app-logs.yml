@@ -1,0 +1,45 @@
+name: Show app logs
+
+# Read-only: prints what the Reddit app has logged on a subreddit recently, so problems can be diagnosed.
+run-name: "Show app logs (${{ inputs.subreddit }})"
+
+on:
+  workflow_dispatch:
+    inputs:
+      subreddit:
+        description: "Subreddit name, without r/"
+        required: true
+        default: "trendingtvbackdro_dev"
+      since:
+        description: "How far back, e.g. 30m or 3h"
+        required: true
+        default: "45m"
+
+jobs:
+  logs:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Read the logs
+        env:
+          DEVVIT_TOKEN: ${{ secrets.DEVVIT_TOKEN }}
+          SUB: ${{ inputs.subreddit }}
+          SINCE: ${{ inputs.since }}
+        working-directory: trendingtvbackdrops
+        run: |
+          mkdir -p ~/.devvit
+          printf '%s' "$DEVVIT_TOKEN" > ~/.devvit/token
+          chmod 600 ~/.devvit/token
+          npm ci --silent
+          printf 'export type BundleItem = {title: string; dataUrl: string}\nexport const BUNDLE: {generated: string; items: BundleItem[]} = {generated: "x", items: []}\nexport type MemorialItem = {id: string; title: string; died: string; dataUrl: string}\nexport const MEMORIALS: MemorialItem[] = []\n' > src/server/bundle.ts
+          npm run build --silent
+          timeout 45 npx devvit logs "r/${SUB#r/}" trendingtvbackdrops --since "$SINCE" --show-timestamps 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-300 > ../logs.txt || true
+          wc -l ../logs.txt
+          MSG=$(tail -n 40 ../logs.txt)
+          echo "::notice title=App logs::${MSG//$'\n'/%0A}"

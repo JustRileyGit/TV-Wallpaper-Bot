@@ -1,0 +1,91 @@
+name: Install on test subreddit
+
+# Puts the newest version of the Reddit app (with this week's wallpapers and any memorial) on the TEST subreddit ONLY.
+# It never touches r/WeeklyTVBackdrops. After this, a moderator can click
+# "Post this week's backdrops now" on the test subreddit to see the whole thing work.
+run-name: "Install on test subreddit (${{ inputs.subreddit }})"
+
+concurrency:
+  group: weekly-backdrops
+  cancel-in-progress: false
+
+on:
+  workflow_dispatch:
+    inputs:
+      subreddit:
+        description: "The TEST subreddit, without r/ (the real one is refused)"
+        required: true
+        default: "trendingtvbackdro_dev"
+      ref:
+        description: "Which version of the code to install (main = newest). Used to compare against an older version."
+        required: false
+        default: "main"
+      memorial:
+        description: "Include the memorial picture?"
+        type: boolean
+        default: true
+      fresh:
+        description: "Uninstall first, so the test subreddit starts completely clean"
+        type: boolean
+        default: false
+
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 40
+    steps:
+      - name: Refuse the real subreddit
+        env:
+          SUB: ${{ inputs.subreddit }}
+        run: |
+          if [ "${SUB,,}" = "weeklytvbackdrops" ] || [ "${SUB,,}" = "r/weeklytvbackdrops" ]; then echo "That is the real subreddit. Refusing."; exit 1; fi
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install requirements
+        run: pip install -r requirements.txt "opencv-python-headless==4.10.0.84"
+      - name: Get the font and face-recognition models
+        run: |
+          curl -fsSL -o Roboto-Light.ttf https://github.com/googlefonts/roboto/raw/main/src/hinted/Roboto-Light.ttf
+          curl -fsSL -o yunet.onnx https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
+          curl -fsSL -o sface.onnx https://github.com/opencv/opencv_zoo/raw/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx
+      - name: Make the memorial picture(s)
+        if: inputs.memorial
+        env:
+          TMDB_BEARER_TOKEN: ${{ secrets.TMDB_BEARER_TOKEN }}
+        run: python memorial.py
+      - name: Make this week's images
+        env:
+          TMDB_BEARER_TOKEN: ${{ secrets.TMDB_BEARER_TOKEN }}
+        run: python make_wallpapers.py color
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Put the app on the test subreddit
+        env:
+          DEVVIT_TOKEN: ${{ secrets.DEVVIT_TOKEN }}
+          SUB: ${{ inputs.subreddit }}
+        working-directory: trendingtvbackdrops
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.devvit
+          printf '%s' "$DEVVIT_TOKEN" > ~/.devvit/token
+          chmod 600 ~/.devvit/token
+          if [ "${{ inputs.memorial }}" = "true" ]; then python3 make_bundle.py ../site ../memorial; else python3 make_bundle.py ../site; fi
+          npm ci
+          npm run build
+          npx devvit upload 2>&1 | tee upload.log
+          VERSION=$(sed 's/\x1b\[[0-9;]*m//g' upload.log | grep -o 'bumped app version to: [0-9.]*' | awk '{print $NF}')
+          test -n "$VERSION" || { echo "Could not read the new app version"; exit 1; }
+          SUB="${SUB#r/}"
+          if [ "${{ inputs.fresh }}" = "true" ]; then
+            echo "Removing the old install from r/$SUB first (test subreddit only)"
+            npx devvit uninstall "r/$SUB" trendingtvbackdrops || true
+          fi
+          echo "Installing version $VERSION on r/$SUB (test subreddit only)"
+          npx devvit install "r/$SUB" "trendingtvbackdrops@$VERSION"

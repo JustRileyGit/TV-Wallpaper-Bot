@@ -1,0 +1,184 @@
+name: Weekly backdrops
+
+# The title each run shows in the Actions list: tells you at a glance who started it.
+run-name: "${{ github.event_name == 'schedule' && 'Auto (GitHub timer)' || format('Manual ({0})', inputs.style) }}"
+
+# Only one run at a time, so two runs can never install on top of each other.
+concurrency:
+  group: weekly-backdrops
+  cancel-in-progress: false
+
+on:
+  schedule:
+    # Saturday builds. Two chances, because GitHub's timer can arrive hours late.
+    # Each one stops itself if a build already worked in the last 20 hours.
+    - cron: "17 2 * * 6"    # Saturday 02:17 UTC (03:17 UK in summer time)
+    - cron: "17 10 * * 6"   # Saturday 10:17 UTC (11:17 UK in summer time)
+  workflow_dispatch:
+    inputs:
+      style:
+        description: "Which look? DEBUG = 5 Colour + 5 Classic samples, nothing published"
+        type: choice
+        options: [Colour, Classic, DEBUG]
+        default: Colour
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+      issues: write
+    timeout-minutes: 30
+    steps:
+      - name: Already built recently? Then stop (scheduled runs only)
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Counts successful runs in the last 20 hours, ignoring DEBUG test runs
+          # (they publish nothing). Earlier attempts that skipped themselves also count.
+          SINCE=$(date -u -d '20 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          DONE=$(gh run list --repo "${{ github.repository }}" --workflow "${{ github.workflow }}" --status success --created ">=$SINCE" --json databaseId,displayTitle --jq '[.[] | select(.displayTitle | test("DEBUG") | not)] | length')
+          echo "Successful runs in the last 20 hours: $DONE"
+          if [ "$DONE" -gt 0 ]; then echo "SKIP_ALL=true" >> "$GITHUB_ENV"; echo "A build already worked recently; nothing to do."; fi
+      - uses: actions/checkout@v4
+        if: env.SKIP_ALL != 'true'
+      - uses: actions/setup-python@v5
+        if: env.SKIP_ALL != 'true'
+        with:
+          python-version: "3.12"
+      - name: Install requirements
+        if: env.SKIP_ALL != 'true'
+        run: pip install -r requirements.txt
+      - name: Look for memorials (this can never stop the weekly build)
+        if: env.SKIP_ALL != 'true' && inputs.style != 'DEBUG'
+        continue-on-error: true
+        env:
+          TMDB_BEARER_TOKEN: ${{ secrets.TMDB_BEARER_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(python3 memorial_state.py enabled)" = "true" ]; then
+            pip install -q "opencv-python-headless==4.10.0.84"
+            curl -fsSL -o Roboto-Light.ttf https://github.com/googlefonts/roboto/raw/main/src/hinted/Roboto-Light.ttf
+            curl -fsSL -o yunet.onnx https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
+            curl -fsSL -o sface.onnx https://github.com/opencv/opencv_zoo/raw/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx
+            python memorial.py
+            python notify_missing_picture.py
+          else
+            echo "Memorials are turned off."
+          fi
+      - name: Build images
+        if: env.SKIP_ALL != 'true'
+        env:
+          TMDB_BEARER_TOKEN: ${{ secrets.TMDB_BEARER_TOKEN }}
+          CHOSEN: ${{ inputs.style }}
+          SETTING: ${{ vars.STYLE }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          # Manual runs use the dropdown. Sunday's automatic run uses the optional STYLE setting.
+          PICK="$CHOSEN"
+          if [ "$EVENT" = "schedule" ]; then PICK="$SETTING"; fi
+          PICK=$(echo "$PICK" | tr '[:upper:]' '[:lower:]')
+          case "$PICK" in
+            classic) STYLE=normal ;;
+            debug)   STYLE=debug ;;
+            *)       STYLE=color ;;
+          esac
+          # Only a manual run may be a debug run
+          if [ "$EVENT" = "schedule" ] && [ "$STYLE" = "debug" ]; then STYLE=color; fi
+          echo "Using style: $STYLE"
+          echo "STYLE_USED=$STYLE" >> "$GITHUB_ENV"
+          # A memorial takes one of the 25 slots (Projectivy only takes 25 pictures)
+          export WALLPAPER_COUNT=$(python3 memorial_state.py count)
+          echo "Wallpapers to make: $WALLPAPER_COUNT"
+          python make_wallpapers.py "$STYLE"
+      - name: Upload samples (debug only)
+        if: env.STYLE_USED == 'debug' && env.SKIP_ALL != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-samples
+          path: debug/
+          retention-days: 2
+      - name: Save full-size images for download
+        if: env.STYLE_USED != 'debug' && env.SKIP_ALL != 'true'
+        continue-on-error: true   # an optional extra: if GitHub's storage is full, carry on to Reddit anyway
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-size-backdrops
+          path: site/*.jpg
+          retention-days: 2
+      - name: Update the preview gallery in README.md
+        if: env.STYLE_USED != 'debug' && env.SKIP_ALL != 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y fonts-dejavu-core > /dev/null 2>&1 || true
+          python make_gallery.py
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add README.md gallery
+          if git diff --cached --quiet; then
+            echo "Gallery unchanged"
+          else
+            git commit -m "Update gallery $(date -u +%F)"
+            git pull --rebase
+            git push
+          fi
+      - uses: actions/setup-node@v4
+        if: env.STYLE_USED != 'debug' && env.SKIP_ALL != 'true'
+        with:
+          node-version: "24"
+      - name: Update the Reddit app with this week's images
+        if: env.STYLE_USED != 'debug' && env.SKIP_ALL != 'true'
+        env:
+          DEVVIT_TOKEN: ${{ secrets.DEVVIT_TOKEN }}
+        working-directory: trendingtvbackdrops
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.devvit
+          printf '%s' "$DEVVIT_TOKEN" > ~/.devvit/token
+          chmod 600 ~/.devvit/token
+          # Put this week's images inside the app
+          MEM=""
+          if [ "$(python3 ../memorial_state.py enabled)" = "true" ] && [ -f ../memorial/memorial.json ]; then MEM="../memorial"; fi
+          python3 make_bundle.py ../site $MEM
+          npm ci
+          npm run build
+          # Upload the new version, then install it on the real subreddit
+          npx devvit upload 2>&1 | tee upload.log
+          VERSION=$(sed 's/\x1b\[[0-9;]*m//g' upload.log | grep -o 'bumped app version to: [0-9.]*' | awk '{print $NF}')
+          test -n "$VERSION" || { echo "Could not read the new app version"; exit 1; }
+          echo "Installing version $VERSION on r/WeeklyTVBackdrops"
+          # Reddit sometimes answers the install slowly (a 503 timeout) even though it went through; the retry
+          # then says "already running version X". That means the update worked, so it must not count as a failure.
+          set +e
+          npx devvit install r/WeeklyTVBackdrops "trendingtvbackdrops@$VERSION" 2>&1 | tee install.log
+          RC=${PIPESTATUS[0]}
+          set -e
+          if [ "$RC" -ne 0 ]; then
+            if sed 's/\x1b\[[0-9;]*m//g' install.log | tr '\n' ' ' | sed 's/›//g; s/  */ /g' | grep -q "already running version $VERSION "; then
+              echo "Reddit says it is already running $VERSION, so the update did work."
+            else
+              echo "The install really failed (exit code $RC)."
+              exit "$RC"
+            fi
+          fi
+      - name: Publish the images to the TV feed (this can never stop the weekly build)
+        if: env.STYLE_USED != 'debug' && env.SKIP_ALL != 'true'
+        continue-on-error: true
+        env:
+          FEED_TOKEN: ${{ github.token }}
+        run: python3 publish_feed.py site
+      - name: Remember which memorials were sent
+        if: env.STYLE_USED != 'debug' && env.SKIP_ALL != 'true'
+        continue-on-error: true
+        run: |
+          if [ "$(python3 memorial_state.py enabled)" = "true" ]; then
+            python3 memorial_state.py record
+            git add memorial_posted.json
+            if git diff --cached --quiet; then echo "Nothing new to record"; else
+              git commit -m "Record memorials sent $(date -u +%F)"
+              git pull --rebase
+              git push
+            fi
+          fi

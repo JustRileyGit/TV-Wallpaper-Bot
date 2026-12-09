@@ -1,0 +1,10 @@
+{
+  "_how_to": "Pin one exact TMDB backdrop for a title. When that title is in the weekly top 25 it uses this picture instead of TMDB's most-voted one. media_type is movie or tv. backdrop is the picture's TMDB link or just its file name. Remove an entry to go back to the default.",
+  "overrides": [
+    {
+      "title": "Avengers: Doomsday",
+      "media_type": "movie",
+      "backdrop": "https://image.tmdb.org/t/p/original/s4v0UX1anfXm0UvloLsTTJ4v222.jpg"
+    }
+  ]
+}

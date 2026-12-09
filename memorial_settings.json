@@ -1,0 +1,4 @@
+{
+  "_how_to_use": "Set enabled to true to turn memorials on. Everything memorial-related is ignored while it is false.",
+  "enabled": false
+}

@@ -1,0 +1,22 @@
+{
+  "private": true,
+  "name": "trendingtvbackdrops",
+  "version": "0.0.0",
+  "license": "BSD-3-Clause",
+  "type": "module",
+  "scripts": {
+    "build": "esbuild --bundle --log-level=warning --target=es2023 --format=cjs --outdir=dist/server --platform=node --minify src/server/index.ts",
+    "clean": "rm -rf dist/"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.14",
+    "@devvit/web": "^0.15.1",
+    "@types/node": "24.19.0",
+    "devvit": "0.15.1",
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}

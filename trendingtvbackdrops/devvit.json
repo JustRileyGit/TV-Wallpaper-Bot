@@ -1,0 +1,60 @@
+{
+  "$schema": "https://developers.reddit.com/schema/config-file.v1.json",
+  "name": "trendingtvbackdrops",
+  "marketingAssets": {
+    "icon": "assets/icon.png"
+  },
+  "server": {},
+  "permissions": {
+    "reddit": true,
+    "redis": true,
+    "media": true
+  },
+  "menu": {
+    "items": [
+      {
+        "label": "Post this week's backdrops now",
+        "description": "Fetch the latest backdrops and post them now",
+        "location": "subreddit",
+        "endpoint": "/internal/menu/run-now",
+        "forUserType": "moderator"
+      },
+      {
+        "label": "Test: post the end-of-year farewell",
+        "description": "Test subreddit only",
+        "location": "subreddit",
+        "endpoint": "/internal/menu/test-farewell",
+        "forUserType": "moderator"
+      },
+      {
+        "label": "Test: undo the farewell",
+        "description": "Test subreddit only: lets weekly posting work again",
+        "location": "subreddit",
+        "endpoint": "/internal/menu/test-reset",
+        "forUserType": "moderator"
+      }
+    ]
+  },
+  "scheduler": {
+    "tasks": {
+      "weekly-start": {
+        "endpoint": "/internal/scheduler/weekly-start",
+        "cron": "0 5 * * 0"
+      },
+      "weekly-check": {
+        "endpoint": "/internal/scheduler/weekly-check",
+        "cron": "0 6 * * 0"
+      },
+      "post-next": {
+        "endpoint": "/internal/scheduler/post-next"
+      },
+      "farewell": {
+        "endpoint": "/internal/scheduler/farewell",
+        "cron": "0 10 31 12 *"
+      }
+    }
+  },
+  "scripts": {
+    "dev": "npm run watch"
+  }
+}
