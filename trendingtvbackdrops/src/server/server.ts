@@ -1,14 +1,8 @@
 import {createHash} from 'node:crypto'
 import type {IncomingMessage, ServerResponse} from 'node:http'
 import {context, media, reddit, redis, scheduler} from '@devvit/web/server'
-import {BUNDLE, FAREWELL, MEMORIALS} from './bundle.ts'
-import {RichTextBuilder} from '@devvit/shared-types/richtext/RichTextBuilder.js'
+import {BUNDLE, MEMORIALS} from './bundle.ts'
 import {
-  FAREWELL_EXAMPLES,
-  FAREWELL_GITHUB,
-  FAREWELL_INTRO,
-  FAREWELL_TITLE,
-  GITHUB_URL,
   isTestSubreddit,
   NOTICE_TEXT,
   NOTICE_TITLE,
@@ -312,37 +306,13 @@ async function postNotice(): Promise<void> {
   }
 }
 
-const TASTER_COUNT = 4
-
-// End of 2026: remove everything this app posted and leave one pinned farewell post with four example pictures.
-async function farewell(): Promise<string> {
-  if (await redis.get('ended')) return 'The farewell post is already up; nothing to do.'
+// End of 2026: delete every post this app has ever made, and post and send nothing, now or ever again.
+// Runs twice on 31 December (the second run catches anything the first could not delete), silently both times.
+async function wipe(): Promise<string> {
   await redis.set('ended', String(Date.now()))
   await redis.del('state')
   const failed = await deleteAllAppPosts()
-  const rt = new RichTextBuilder()
-  rt.paragraph(p => p.text({text: FAREWELL_INTRO}))
-  rt.paragraph(p => {
-    p.text({text: `${FAREWELL_GITHUB} `})
-    p.link({text: GITHUB_URL, url: GITHUB_URL})
-  })
-  rt.paragraph(p => p.text({text: FAREWELL_EXAMPLES}))
-  // The four fixed example pictures chosen for the farewell; the latest set only if they are missing.
-  const examples = FAREWELL.length > 0 ? FAREWELL : BUNDLE.items.slice(0, TASTER_COUNT)
-  for (const item of examples) {
-    try {
-      const up = await media.upload({url: item.dataUrl, type: 'image'})
-      rt.image({mediaUrl: up.mediaUrl, caption: item.title})
-    } catch (err) {
-      console.error(`could not upload the example picture ${item.title}: ${err}`)
-    }
-  }
-  const post = await reddit.submitPost({subredditName: context.subredditName, title: FAREWELL_TITLE, richtext: JSON.parse(rt.build()) as object})
-  await post.sticky(1)
-  const test = isTestSubreddit(context.subredditName)
-  const extra = failed > 0 ? ` ${failed} old ${failed === 1 ? 'post' : 'posts'} could not be deleted. Manual deletion required.` : ' All old posts were removed.'
-  await notify(`Farewell Posted${test ? ' [Test]' : ''}`, `r/${context.subredditName}\n\nThe farewell post is up and pinned.${extra}`)
-  return `Farewell posted.${extra}`
+  return failed > 0 ? `Wipe: ${failed} post(s) could not be deleted.` : 'Wipe: every post is gone.'
 }
 
 async function readJson(req: IncomingMessage): Promise<Body> {
@@ -361,6 +331,12 @@ function writeJson(res: ServerResponse, code: number, body: unknown): void {
 export async function onReq(req: IncomingMessage, res: ServerResponse): Promise<void> {
   try {
     await readJson(req)
+    const wipeRoutes = ['/internal/scheduler/wipe', '/internal/scheduler/wipe-again', '/internal/menu/test-wipe', '/internal/menu/test-reset']
+    // After the wipe the app does nothing at all: no posts, no messages.
+    if (!wipeRoutes.includes(req.url ?? '') && (await redis.get('ended'))) {
+      console.log(`Ended: ignoring ${req.url}`)
+      return writeJson(res, 200, req.url?.startsWith('/internal/menu/') ? {showToast: 'This app has ended.'} : {})
+    }
     switch (req.url) {
       case '/internal/scheduler/weekly-start':
         // The test subreddit only ever runs from its button, never from the Sunday timers.
@@ -389,22 +365,19 @@ export async function onReq(req: IncomingMessage, res: ServerResponse): Promise<
         return writeJson(res, 200, {})
       case '/internal/menu/run-now':
         return writeJson(res, 200, {showToast: await start(true)})
-      case '/internal/scheduler/farewell':
-        if (isTestSubreddit(context.subredditName)) {
-          console.log('Test subreddit: the farewell only runs from its button.')
-          return writeJson(res, 200, {})
-        }
-        console.log(await farewell())
+      case '/internal/scheduler/wipe':
+      case '/internal/scheduler/wipe-again':
+        console.log(await wipe())
         return writeJson(res, 200, {})
-      case '/internal/menu/test-farewell':
+      case '/internal/menu/test-wipe':
         if (!isTestSubreddit(context.subredditName))
           return writeJson(res, 200, {showToast: 'Only works on the test subreddit.'})
-        return writeJson(res, 200, {showToast: await farewell()})
+        return writeJson(res, 200, {showToast: await wipe()})
       case '/internal/menu/test-reset':
         if (!isTestSubreddit(context.subredditName))
           return writeJson(res, 200, {showToast: 'Only works on the test subreddit.'})
         await redis.del('ended')
-        return writeJson(res, 200, {showToast: 'Test subreddit reset: weekly posting works again.'})
+        return writeJson(res, 200, {showToast: 'Test subreddit reset: the app works again.'})
       default:
         return writeJson(res, 404, {error: 'not found'})
     }

@@ -60,25 +60,5 @@ with open(out, "w", encoding="utf-8") as f:
     f.write("export const MEMORIALS: MemorialItem[] = ")
     f.write(json.dumps(memorials))
     f.write("\n")
-# The four fixed example pictures for the end-of-2026 farewell post (assets/farewell, chosen once, never change).
-farewell = []
-fw = os.path.join("assets", "farewell", "farewell.json")
-if os.path.exists(fw):
-    with open(fw, encoding="utf-8") as f:
-        for it in json.load(f):
-            # Reddit shows these inside a text post, so a 1920-wide copy is plenty and keeps the app under Reddit's size limit.
-            from io import BytesIO
-            from PIL import Image
-            img = Image.open(os.path.join("assets", "farewell", it["file"])).convert("RGB")
-            img.thumbnail((1920, 1080))
-            buf = BytesIO()
-            img.save(buf, "JPEG", quality=88)
-            farewell.append({"title": it["title"],
-                             "dataUrl": "data:image/jpeg;base64,%s" % base64.b64encode(buf.getvalue()).decode()})
-with open(out, "a", encoding="utf-8") as f:
-    f.write("export const FAREWELL: BundleItem[] = ")
-    f.write(json.dumps(farewell))
-    f.write("\n")
-print("Farewell example pictures: %d" % len(farewell))
 print("Wrote %s: %d images, %d memorial(s), %.1f MB of pictures, file size %.1f MB"
       % (out, len(items), len(memorials), total / 1e6, os.path.getsize(out) / 1e6))

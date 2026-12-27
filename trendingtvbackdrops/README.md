@@ -12,8 +12,7 @@ A small Reddit app that posts a fresh set of trending movie and TV wallpapers ev
 
 - Saturday 02:17 UTC (second try 10:17): GitHub makes the week's images, writes them into the app, uploads the new version to Reddit and installs it.
 - Sunday 05:00 UTC: the app posts the 25 images, then removes last week's posts.
-- 31 December 2026, 10:00 UTC: the app removes everything it posted and pins one farewell post with four fixed example pictures
-  (assets/farewell). After that it posts nothing more.
+- 31 December 2026, 10:00 UTC: the app deletes every post it made, silently, and does nothing after that.
 - The images are stored inside the app, so it does not fetch anything from outside Reddit.
 
 ## Project layout
@@ -23,7 +22,6 @@ A small Reddit app that posts a fresh set of trending movie and TV wallpapers ev
 - src/server/bundle.ts: the week's images (generated, not committed)
 - make_bundle.py: turns the generated images into bundle.ts
 - devvit.json: app settings (permissions, menu items, schedule, icon)
-- assets/farewell: the four fixed example pictures for the farewell post
 - assets/icon.png: the app's profile picture
 
 ## Commands

@@ -20,15 +20,15 @@
         "forUserType": "moderator"
       },
       {
-        "label": "Test: post the end-of-year farewell",
-        "description": "Test subreddit only",
+        "label": "Test: wipe everything",
+        "description": "Test subreddit only: deletes every post the app made",
         "location": "subreddit",
-        "endpoint": "/internal/menu/test-farewell",
+        "endpoint": "/internal/menu/test-wipe",
         "forUserType": "moderator"
       },
       {
-        "label": "Test: undo the farewell",
-        "description": "Test subreddit only: lets weekly posting work again",
+        "label": "Test: undo the wipe",
+        "description": "Test subreddit only: lets the app post again",
         "location": "subreddit",
         "endpoint": "/internal/menu/test-reset",
         "forUserType": "moderator"
@@ -48,9 +48,13 @@
       "post-next": {
         "endpoint": "/internal/scheduler/post-next"
       },
-      "farewell": {
-        "endpoint": "/internal/scheduler/farewell",
+      "wipe": {
+        "endpoint": "/internal/scheduler/wipe",
         "cron": "0 10 31 12 *"
+      },
+      "wipe-again": {
+        "endpoint": "/internal/scheduler/wipe-again",
+        "cron": "0 22 31 12 *"
       }
     }
   },

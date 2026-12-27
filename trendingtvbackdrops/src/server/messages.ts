@@ -51,7 +51,7 @@ export function staleMessage(built: string, ageDays: number, subreddit: string):
   }
 }
 
-// The subreddit's ending: a pinned notice until the end of 2026, then a farewell post with four example pictures.
+// The subreddit's ending: a pinned notice until the end of 2026; on 31 December the app deletes all its posts.
 export const GITHUB_URL = 'https://github.com/JustRileyGit/TV-Wallpaper-Bot'
 
 export const NOTICE_TITLE = 'Weekly posts end at the end of 2026'
@@ -60,11 +60,3 @@ export const NOTICE_TEXT =
   'Projectivy Launcher TV app. These weekly posts will end at the end of 2026, because Projectivy Launcher no longer supports Reddit ' +
   'as a wallpaper source, due to Reddit shutting down its public feeds.\n\n' +
   `The backdrops will still be made every week and are already available on GitHub, along with setup instructions for Projectivy Launcher: ${GITHUB_URL}`
-
-export const FAREWELL_TITLE = 'Weekly posts ended at the end of 2026'
-export const FAREWELL_INTRO =
-  'This subreddit posted 25 backdrops every week until the end of 2026. Each set was the top 25 trending titles on TMDB that week, ' +
-  'in 4K, for use as wallpapers on the Projectivy Launcher TV app.'
-export const FAREWELL_GITHUB =
-  'The backdrops are still made every week and are available on GitHub, along with setup instructions for Projectivy Launcher:'
-export const FAREWELL_EXAMPLES = 'Four example backdrops are below.'

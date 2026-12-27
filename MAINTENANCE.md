@@ -12,16 +12,12 @@
 - The preview gallery in README.md updates itself. Pictures kept as downloads are deleted after 2 days.
 
 ## The Reddit ending (end of 2026)
-Projectivy Launcher dropped Reddit as a wallpaper source, so the subreddit is being wound down. The feed carries on unchanged.
-- Until the end of the year, every Sunday run pins a notice that the weekly posts end at the end of 2026. Its wording is in
-  `trendingtvbackdrops/src/server/messages.ts`.
-- **31 December 2026, 10:00 UTC**: the app removes everything it has posted and pins one farewell post (wording also in `messages.ts`)
-  with four fixed example pictures kept in `trendingtvbackdrops/assets/farewell/` (Avengers: Doomsday, The Hunger Games: Sunrise on the Reaping,
-  Dune: Part Three, How to Rob a Bank). After that the app posts nothing more, even if it is still installed. You get a "Farewell Posted" message.
-- On the test subreddit only, two menu buttons try this out: "Test: post the end-of-year farewell" and "Test: undo the farewell"
-  (undo switches weekly posting back on; the farewell post stays until the next run clears it). On the real subreddit they do nothing.
-- Afterwards the Reddit app code, the Reddit step of the weekly build, the Reddit-only tools and the `DEVVIT_TOKEN` secret are removed,
-  and the app is uninstalled from both subreddits.
+Projectivy Launcher dropped Reddit as a wallpaper source, so the subreddit is being shut down. The feed carries on unchanged.
+- **31 December 2026, 10:00 UTC** (again at 22:00 to catch anything missed): the app deletes every post it has ever made, in both
+  subreddits, silently. It posts nothing and sends no messages, then and forever after.
+- On the test subreddit only, "Test: wipe everything" and "Test: undo the wipe" try this out. On the real subreddit they do nothing.
+- Afterwards: uninstall the app from both subreddits, delete it on developers.reddit.com, delete the app's old messages from your
+  inbox if you want them gone, delete the `DEVVIT_TOKEN` secret, and remove the Reddit code from this repo.
 
 ## Memorials are OFF
 Everything memorial-related is switched off in `memorial_settings.json` (`"enabled": false`), the Tuesday GitHub timers are removed
