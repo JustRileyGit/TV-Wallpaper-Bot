@@ -25,7 +25,7 @@ https://raw.githubusercontent.com/JustRileyGit/TV-Wallpaper-Bot/feed/feed.json
 <!-- GALLERY:START -->
 ## This week's backdrops
 
-Week of 2026-12-26. Small previews; the full-size images are in the feed.
+Week of 2026-12-27. Small previews; the full-size images are in the feed.
 
 <p align="center"><img src="gallery/reel.jpg" width="100%" alt="This week's backdrops"></p>
 <!-- GALLERY:END -->
