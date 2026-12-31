@@ -2,49 +2,28 @@
 
 ## What runs, and when (nothing needs doing)
 - **Saturday 02:17 UTC** (second try **10:17 UTC** if GitHub was late): GitHub builds the 25 wallpapers from TMDB's top trending this week
-  (only titles with an English logo), puts them inside the Reddit app and installs it on r/WeeklyTVBackdrops.
-  The second try stops by itself if the first one worked.
-  The same build then publishes the images and `feed.json` to this repo's `feed` branch for the TV (a failure there never stops the Reddit part).
+  and publishes them with `feed.json` to this repo's `feed` branch. The second try stops by itself if the first one worked.
   To check it worked: open the `feed` branch, whose README shows the date of the last update. The TV link is
   `https://raw.githubusercontent.com/JustRileyGit/TV-Wallpaper-Bot/feed/feed.json`. Never rename `feed.json` (the plugin kept answering zero for the name `list.json`).
-- **Sunday 05:00 UTC**: the Reddit app posts the 25 wallpapers one by one, then removes last week's posts.
-  **06:00 UTC**: a safety check that finishes the job if anything was missed.
 - The preview gallery in README.md updates itself. Pictures kept as downloads are deleted after 2 days.
 
-## The Reddit ending (end of 2026)
-Projectivy Launcher dropped Reddit as a wallpaper source, so the subreddit is being shut down. The feed carries on unchanged.
-- **31 December 2026, 10:00 UTC** (again at 22:00 to catch anything missed): the app deletes every post it has ever made, in both
-  subreddits, silently. It posts nothing and sends no messages, then and forever after.
-- On the test subreddit only, "Test: wipe everything" and "Test: undo the wipe" try this out. On the real subreddit they do nothing.
-- Afterwards: uninstall the app from both subreddits, delete it on developers.reddit.com, delete the app's old messages from your
-  inbox if you want them gone, delete the `DEVVIT_TOKEN` secret, and remove the Reddit code from this repo.
-
 ## Memorials are OFF
-Everything memorial-related is switched off in `memorial_settings.json` (`"enabled": false`), the Tuesday GitHub timers are removed
-from `memorial-check.yml`, and the Wednesday timers are removed from `trendingtvbackdrops/devvit.json`.
-Before switching them back on:
-1. Put the two Tuesday `schedule:` lines back in `memorial-check.yml` and the two `memorial-wed-*` timers back in `devvit.json`.
-2. Set `"enabled": true`. When a memorial is found, the weekly build makes **24** wallpapers instead of 25 (Projectivy only takes 25 pictures).
-3. Decide what happens to the count while an old memorial is still up (it stays 14 days, so the next week would have 25 + 1).
-4. Run a full end-to-end test on the test subreddit before trusting it.
+Everything memorial-related is switched off in `memorial_settings.json` (`"enabled": false`) and the Tuesday GitHub timers are removed
+from `memorial-check.yml`. Memorials were built to be posted by the old app, which is gone, so `memorial-check.yml` and the memorial step of the
+weekly build cannot deliver a memorial anywhere until they are reworked (for example, into the feed). Decide that before switching them back on.
 
 ## Things that could one day need a human
-- **Devvit login token** (`DEVVIT_TOKEN` secret) could expire: the Saturday build would fail at "Update the Reddit app". Make a new token and update the secret.
 - **TMDB token** (`TMDB_BEARER_TOKEN` secret) if TMDB ever changes it.
-- **Devvit / Reddit changes**: Reddit may ask for a newer Devvit version. Update `devvit` and `@devvit/web` in `trendingtvbackdrops/package.json`, test on the test subreddit, then merge.
 - **GitHub Actions**: the repo is public, so Actions minutes are free. Keep the budget at $0.
 
 ## Settings
 - `STYLE` (repository variable): the look of the automatic Saturday run, `Colour` (default) or `Classic`.
 - `TMDB_BEARER_TOKEN` (secret): access to TMDB's trending list.
-- `DEVVIT_TOKEN` (secret): lets the workflow upload the Reddit app (until the Reddit part is removed).
 - `backdrop_overrides.json`: pins one exact TMDB backdrop for a title instead of the most-voted one (Avengers: Doomsday is set).
 - Only titles with an English logo are used; a title without one is skipped and the next one moves up.
 - The feed lives on the `feed` branch, rewritten as one commit each week so it never grows (`publish_feed.py`).
 
 ## Manual tools (Actions tab, "Run workflow")
-- **Show app logs**: reads what the Reddit app has logged (needs a subreddit name and how far back).
-- **Install on test subreddit**: puts the newest version on r/trendingtvbackdro_dev only, never the real one. Then tap "Post this week's backdrops now" there.
 - **Weekly backdrops**: a manual build. The DEBUG option publishes nothing.
 
 ## Known limitation (decided to leave as is)
